@@ -89,6 +89,8 @@ public final class ServerMonitor: @unchecked Sendable {
 
     /// Runs after each successful poll with the merged snapshot.
     public var afterPoll: (@Sendable (PollResult) async -> Void)?
+    /// Runs after every attempt that reached ssh, successful or not (connection alerts).
+    public var afterAttempt: (@Sendable (_ serverID: String, _ outcome: PollOutcome) -> Void)?
     /// GPU History: sample per-user utilization at most once a minute per server.
     public let samplesUserUtilization: Bool
     private var lastUserSample: [String: Date] = [:]
@@ -129,21 +131,17 @@ public final class ServerMonitor: @unchecked Sendable {
         self.onChange = onChange
     }
 
-    /// Ported from macOS `ServerConfig.detectedSSHUsername`: `user@` in the target,
-    /// then the alias's `User` in the ssh config, then the local account name
-    /// (which OpenSSH also uses when nothing else is set).
+    /// The server's process owner when set, else the login user (`ProcessOwner.username`,
+    /// shared with macOS). Demo targets log in as the demo user.
     public static func detectedSSHUsername(for server: ServerSettings, sshConfigHosts: [SSHConfigHost],
                                            localUsername: String?) -> String? {
         let target = server.trimmedTarget
-        func normalized(_ value: String?) -> String? {
-            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return trimmed.isEmpty ? nil : trimmed.lowercased()
+        if ProcessOwner.normalized(server.processOwner) == nil, target.hasPrefix(DemoTransport.targetPrefix) {
+            return DemoTransport.loginUser
         }
-        if target.contains("@") { return normalized(target.components(separatedBy: "@").first) }
-        if let user = normalized(sshConfigHosts.first { $0.alias == target }?.user) { return user }
-        if target.hasPrefix(DemoTransport.targetPrefix) { return DemoTransport.loginUser }
-        guard !target.isEmpty else { return nil }
-        return normalized(localUsername)
+        return ProcessOwner.username(override: server.processOwner, sshTarget: target,
+                                     sshConfigUser: sshConfigHosts.first { $0.alias == target }?.user,
+                                     localUsername: localUsername)
     }
 
     /// Command-line and demo targets: plain SSH targets with default commands.
@@ -298,6 +296,16 @@ public final class ServerMonitor: @unchecked Sendable {
         }
     }
 
+    /// Whether a failed poll means the server could not be reached.
+    static func pollOutcome(for error: Error) -> PollOutcome {
+        if let error = error as? SSHTransportError, case .timedOut = error { return .unreachable }
+        if let error = error as? ProcessRunError, case .timedOut = error { return .unreachable }
+        if let error = error as? MetricsCollectionError, case .commandFailed(let status, let output) = error {
+            return PollOutcome.failure(exitStatus: status, message: output)
+        }
+        return .failedOtherwise
+    }
+
     /// ssh's message when the server refuses the credentials.
     static func isAuthenticationFailure(_ error: Error) -> Bool {
         guard let error = error as? MetricsCollectionError, case .commandFailed(let status, let output) = error,
@@ -397,6 +405,11 @@ public final class ServerMonitor: @unchecked Sendable {
             states[index] = state
         }
         if lock.withLock({ states[index].passwordRejected }) { connectionPool.close(serverID: server.id) }
+        switch result {
+        case .success: afterAttempt?(server.id, .reachable)
+        case .failure(let error) where !(error is CancellationError): afterAttempt?(server.id, Self.pollOutcome(for: error))
+        case .failure: break   // the monitor was replaced or stopped
+        }
         onChange()
         let users = await userUtilization
         if let afterPoll, let merged = lock.withLock({ states[index].snapshot }), case .success = result {

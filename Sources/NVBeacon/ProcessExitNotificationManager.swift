@@ -116,6 +116,32 @@ struct ProcessExitNotificationManager {
         }
     }
 
+    /// Server connection alerts: the caller words the batch.
+    func sendConnectionNotification(title: String, body: String) async -> Bool {
+        guard let center else { return false }
+
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.interruptionLevel = .active
+        // One thread in Notification Center for all connection changes.
+        content.threadIdentifier = "nvbeacon.server-connection"
+
+        let request = UNNotificationRequest(
+            identifier: "nvbeacon.server-connection.\(UUID().uuidString)",
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        )
+
+        do {
+            try await center.add(request)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func sendTestNotification() async -> Bool {
         guard let center else { return false }
         let language = AppLocalizer.currentLanguage()

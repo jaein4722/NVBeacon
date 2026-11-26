@@ -113,11 +113,12 @@ function button(label, onClick, options = {}) {
   node.addEventListener("click", onClick);
   return keyed(node, options.key || "button:" + label);
 }
-function stepper(key, value, min, max, suffix, onChange, step = 1) {
+function stepper(key, value, min, max, suffix, onChange, step = 1, disabled = false) {
   const input = h("input", "text");
   input.type = "number";
   input.min = min; input.max = max; input.step = step;
   input.value = value;
+  input.disabled = disabled;
   const commit = (next) => {
     const clamped = Math.min(max, Math.max(min, Math.round(Number(next) || min)));
     input.value = clamped;
@@ -125,8 +126,8 @@ function stepper(key, value, min, max, suffix, onChange, step = 1) {
   };
   input.addEventListener("change", () => commit(input.value));
   keyed(input, key);
-  const minus = button("−", () => commit(Number(input.value) - step), { key: key + ":minus" });
-  const plus = button("+", () => commit(Number(input.value) + step), { key: key + ":plus" });
+  const minus = button("−", () => commit(Number(input.value) - step), { key: key + ":minus", disabled });
+  const plus = button("+", () => commit(Number(input.value) + step), { key: key + ":plus", disabled });
   minus.setAttribute("aria-label", t("Decrease"));
   plus.setAttribute("aria-label", t("Increase"));
   return h("span", "stepper", minus, input, plus, h("span", "suffix", suffix));
@@ -191,7 +192,7 @@ function newServer(fields) {
   return Object.assign({
     id: crypto.randomUUID().toUpperCase(), name: "", sshTarget: "", sshPort: "", sshIdentityFilePath: "",
     sshAuthenticationMode: "keyBased", sshConnectionReuseMode: "reuseWhenPossible", remoteCommand: ui.data.defaults.gpuCommand,
-    hostCommand: ui.data.defaults.hostCommand, isEnabled: true,
+    hostCommand: ui.data.defaults.hostCommand, isEnabled: true, processOwner: "",
   }, fields);
 }
 
@@ -237,8 +238,89 @@ function generalPane() {
       row(t("Language"), select("language", d.languagePreference, languageChoices(),
         (value) => { d.languagePreference = value; changed(); })),
     ]),
+    section(t("Keyboard Shortcut"), [shortcutRow()]),
   ];
 }
+
+// ---------- Global shortcut ----------
+// Modifier bits match NVBeaconCore's ShortcutModifiers.
+const SHORTCUT_MODIFIERS = [[1, "Ctrl"], [2, "Alt"], [4, "Shift"], [8, "Win"]];
+const KEY_NAMES = { " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Enter: "Enter", Tab: "Tab",
+  Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown" };
+
+function shortcutText(shortcut) {
+  return SHORTCUT_MODIFIERS.filter(([bit]) => shortcut.modifiers & bit).map(([, name]) => name).concat([shortcut.key]).join("+");
+}
+/// The same rules as GlobalShortcut.problem(with:windows:) in Core.
+function shortcutProblem(modifiers) {
+  if (modifiers & 8) return t("Windows key shortcuts belong to Windows. Choose another.");
+  if (!(modifiers & 1)) return t("Include Ctrl.");
+  if (SHORTCUT_MODIFIERS.filter(([bit]) => modifiers & bit).length < 2) {
+    return t("Use at least two modifier keys, such as Ctrl+Shift.");
+  }
+  if (modifiers === 3) return t("Ctrl+Alt types characters on some keyboards. Add Shift.");
+  return null;
+}
+function keyName(event) {
+  if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3);
+  if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5);
+  if (KEY_NAMES[event.key]) return KEY_NAMES[event.key];
+  return event.key.length === 1 ? event.key.toUpperCase() : event.key;
+}
+function setRecordingShortcut(active) {
+  ui.recordingShortcut = active;
+  send({ type: "recordingShortcut", active });
+}
+function shortcutRow() {
+  const d = ui.draft;
+  const shortcut = d.globalShortcut;
+  const recording = !!ui.recordingShortcut;
+  const record = button(recording ? t("Press Keys…") : shortcut ? shortcutText(shortcut) : t("Record Shortcut"), () => {
+    ui.shortcutProblem = null;
+    setRecordingShortcut(!recording);
+    render();
+  }, { key: "shortcut-record" });
+  record.setAttribute("aria-label", t("Shortcut to show NVBeacon"));
+  const controls = [record];
+  if (shortcut && !recording) {
+    controls.push(button(t("Clear"), () => { d.globalShortcut = null; changed({ rerender: true }); }, { key: "shortcut-clear" }));
+  }
+  let caption = t("Opens or closes NVBeacon from any app · Default none");
+  if (ui.shortcutProblem) caption = ui.shortcutProblem;
+  else if (recording) caption = t("Press Esc to cancel.");
+  else if (shortcut && ui.data.globalShortcutUnavailable) {
+    caption = t("Another app or Windows already uses this shortcut. Choose another.");
+  }
+  return row(t("Shortcut to show NVBeacon"), controls, caption);
+}
+
+// While recording, every key press goes to the recorder instead of the page.
+document.addEventListener("keydown", (event) => {
+  if (!ui.recordingShortcut) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") { setRecordingShortcut(false); render(); return; }
+  if (["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "OS"].includes(event.key)) return;
+  // 229 is an IME composition key (Korean input mode), not a real key.
+  if (event.isComposing || event.keyCode === 229) return;
+  const modifiers = (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+  const problem = shortcutProblem(modifiers);
+  if (problem) { ui.shortcutProblem = problem; render(); return; }
+  ui.shortcutProblem = null;
+  ui.draft.globalShortcut = { keyCode: event.keyCode, modifiers, key: keyName(event) };
+  setRecordingShortcut(false);
+  changed({ rerender: true });
+}, true);
+
+// Leaving the window (switching apps, or closing Settings, which only hides the page)
+// ends recording, so keys are never swallowed afterwards.
+function stopRecordingWhenLeft() {
+  if (!ui.recordingShortcut) return;
+  setRecordingShortcut(false);
+  render();
+}
+window.addEventListener("blur", stopRecordingWhenLeft);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopRecordingWhenLeft(); });
 
 function serversPane() {
   const d = ui.draft;
@@ -327,6 +409,11 @@ function serversPane() {
       button(t("Browse…"), () => send({ type: "browseIdentity", serverId: server.id }))]),
   ];
   if (password) connectionRows.push(...passwordRows(server));
+  const loginUser = (ui.data.loginUsers || {})[server.id];
+  connectionRows.push(row(t("Username for my processes"),
+    textField("server-owner", server.processOwner, loginUser ? t("Automatic (%@)", loginUser) : t("Automatic"),
+      "w-240", (value) => updateServer("processOwner", value, false, true), { appliesWhenLeft: true }),
+    t("Leave empty to use the SSH login user. Applies while Highlight my processes is on.")));
   nodes.push(section(t("Connection"), connectionRows, password
     ? t("The password is kept in Windows Credential Manager for your Windows account and answers only this server's SSH password prompt, once per connection. Programs running as your Windows user can read it, so SSH keys are safer when the server allows them. If the server rejects the password, collection stops until you save it again.")
     : null));
@@ -427,6 +514,8 @@ const HISTORY_TITLES = {
   testNotificationScheduled: "Test notification sent",
   exitNotificationScheduled: "Process exit notification sent",
   idleNotificationScheduled: "GPU idle notification sent",
+  serverDisconnected: "Server disconnected",
+  serverReconnected: "Server reconnected",
 };
 
 function watchRow(badge, badgeClass, title, primary, secondary, id) {
@@ -467,6 +556,14 @@ function notificationsPane() {
         stepper("idle-memory", d.idleMemoryThresholdMB, 0, 10240, "MB", (value) => { d.idleMemoryThresholdMB = value; changed(); }),
         t("0–10,240 MB · Default 50 MB")),
     ], t("Starred GPUs send an alert when they stay idle this long.")),
+    section(t("Server Connection Alert"), [
+      toggleRow(t("Server connection alerts"), "connection-alerts", d.alertsServerConnection,
+        (value) => { d.alertsServerConnection = value; changed({ rerender: true }); }),
+      row(t("Alert after"),
+        stepper("connection-delay", d.connectionAlertDelayMinutes, 1, 60, t("min"),
+          (value) => { d.connectionAlertDelayMinutes = value; changed(); }, 1, !d.alertsServerConnection),
+        t("1–60 min · Default 3 min")),
+    ], t("Alerts when a server stays unreachable this long and when it connects again. Uses the regular refreshes; nothing extra runs on the server. When every server is unreachable at once, one alert asks you to check your network or VPN.")),
     section(t("Active Watches"), watchRows,
       watchRows.length ? null : t("There are no watches.")),
     section(t("Recent 24 Hours"), historyRows,
@@ -682,7 +779,10 @@ function renderTabs() {
     node.setAttribute("role", "tab");
     node.setAttribute("aria-selected", String(ui.tab === tab.id));
     node.dataset.key = "tab:" + tab.id;
-    node.addEventListener("click", () => { ui.tab = tab.id; render(); document.getElementById("pane").scrollTop = 0; });
+    node.addEventListener("click", () => {
+      if (ui.recordingShortcut) setRecordingShortcut(false);
+      ui.tab = tab.id; render(); document.getElementById("pane").scrollTop = 0;
+    });
     return node;
   }));
 }
@@ -708,6 +808,12 @@ function render() {
 
 function receive(message) {
   switch (message.type) {
+    case "recordingStopped":
+      // Settings was closed while recording; Swift already restored the shortcut.
+      ui.recordingShortcut = false;
+      ui.shortcutProblem = null;
+      render();
+      break;
     case "settings":
       ui.data = message;
       // Keep edits that have not been sent yet (an alert or watch change can push

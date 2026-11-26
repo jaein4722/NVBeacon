@@ -249,6 +249,41 @@ import Testing
     #expect(settings.detectedSSHUsername(using: [], fallbackLocalUsername: "lee") == "lee")
 }
 
+@Test func connectionAlertsAreOffByDefaultAndClassifyFetchErrors() throws {
+    let decoded = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+    #expect(!decoded.alertsServerConnection)
+    #expect(decoded.connectionAlertDelayMinutes == 3)
+    #expect(AppSettings(connectionAlertDelayMinutes: 999).normalized().connectionAlertDelayMinutes == 60)
+
+    #expect(NVBeaconStore.pollOutcome(for: SSHMetricsFetcher.FetchError.commandTimedOut(15)) == .unreachable)
+    #expect(NVBeaconStore.pollOutcome(for: SSHMetricsFetcher.FetchError.commandFailed(255, "ssh: connect to host gpu port 22: Connection refused")) == .unreachable)
+    #expect(NVBeaconStore.pollOutcome(for: SSHMetricsFetcher.FetchError.commandFailed(255, "Permission denied (publickey).")) == .failedOtherwise)
+    #expect(NVBeaconStore.pollOutcome(for: SSHMetricsFetcher.FetchError.emptyResponse) == .failedOtherwise)
+}
+
+@Test func globalShortcutIsSavedOnlyWithTwoModifiers() throws {
+    let shortcut = GlobalShortcut(keyCode: 5, modifiers: [.control, .option], key: "G")
+    let saved = AppSettings(globalShortcut: shortcut).normalized()
+    #expect(saved.globalShortcut == shortcut)
+    let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(saved))
+    #expect(decoded.globalShortcut == shortcut)
+    #expect(AppSettings(globalShortcut: GlobalShortcut(keyCode: 5, modifiers: [.command], key: "G")).normalized().globalShortcut == nil)
+    // Carbon's cmdKey, optionKey, controlKey and shiftKey bits.
+    #expect(GlobalHotKey.carbonModifiers([.control, .option]) == 0x1800)
+    #expect(GlobalHotKey.carbonModifiers([.command, .shift]) == 0x0300)
+}
+
+@Test func processOwnerOverridesTheLoginUserAndRoundTrips() throws {
+    let server = ServerConfig(sshTarget: "alice@10.0.0.10", processOwner: " Carol ").normalized()
+    #expect(server.processOwner == "Carol")
+    #expect(server.detectedSSHUsername(using: [], fallbackLocalUsername: "local") == "carol")
+
+    let decoded = try JSONDecoder().decode(ServerConfig.self, from: JSONEncoder().encode(server))
+    #expect(decoded.processOwner == "Carol")
+    let restored = ServerSettingsBackup.Entry(server).makeServer()
+    #expect(restored.processOwner == "Carol")
+}
+
 @Test func decodesLegacySettingsWithoutMenuBarMode() throws {
     let json = """
     {

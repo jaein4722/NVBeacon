@@ -44,10 +44,11 @@ function icon(name, className) {
 function label(iconName, text, className) {
   return h("span", "label " + (className || ""), icon(iconName), h("span", "truncate", text));
 }
-function iconButton(iconName, title, onClick, key) {
+// The tooltip may explain more; the accessible name, when given, stays short.
+function iconButton(iconName, title, onClick, key, accessibleName) {
   const button = h("button", "icon-button", icon(iconName));
   button.title = title;
-  button.setAttribute("aria-label", title);
+  button.setAttribute("aria-label", accessibleName || title);
   button.dataset.key = key;
   button.addEventListener("click", onClick);
   return button;
@@ -134,7 +135,8 @@ function headerStrip(state) {
   const top = h("div", "row baseline", label("serverRack", title, "headline"), h("span", "spacer"),
     spinnerSlot(fleet.isRefreshing));
   if (state.recordsGPUHistory) {
-    top.append(iconButton("chart", t("Open GPU history"), () => send({ type: "openHistory" }), "open-history"));
+    top.append(iconButton("chart", t("Open GPU history"), () => send({ type: "openHistory" }), "open-history",
+      t("GPU History")));
   }
   // Popover ⇄ window. In window mode "keep on top" lives in the title bar.
   if (state.displayMode === "window") {
@@ -144,7 +146,7 @@ function headerStrip(state) {
   }
   if (servers.length) {
     top.append(iconButton("refresh", t("Refresh now and restart polling if needed"),
-      () => send({ type: "refresh" }), "refresh-all"));
+      () => send({ type: "refresh" }), "refresh-all", t("Refresh")));
   }
   top.append(iconButton("gear", t("Settings…"), () => send({ type: "settings" }), "open-settings"));
 
@@ -310,7 +312,8 @@ function gpuRow(server, gpu) {
   // macOS layout: the idle-alert star sits left of the row, outside the expand button.
   const star = h("button", "star-button" + (gpu.isWatchingIdle ? " on" : ""), icon(gpu.isWatchingIdle ? "starFill" : "star"));
   star.title = gpu.isWatchingIdle ? t("Disable GPU idle alert") : t("Enable GPU idle alert");
-  star.setAttribute("aria-label", star.title);
+  // A toggle keeps one name; aria-pressed carries its state.
+  star.setAttribute("aria-label", t("GPU idle alert"));
   star.setAttribute("aria-pressed", String(!!gpu.isWatchingIdle));
   star.dataset.key = "star:" + key;
   star.addEventListener("click", () => send({ type: "toggleIdleWatch", serverId: server.id, gpu: gpu.index }));
@@ -362,6 +365,8 @@ function serverSection(server) {
       const warning = icon("warning", "warning-icon");
       const holder = h("span", "", warning);
       holder.title = server.error;
+      holder.setAttribute("role", "img");
+      holder.setAttribute("aria-label", t("Last refresh failed: ") + server.error);
       head.append(holder);
     }
   }
@@ -369,7 +374,8 @@ function serverSection(server) {
   if (pollable) {
     head.append(spinnerSlot(server.isRefreshing));
     head.append(iconButton("refresh", t("Refresh this server now"),
-      () => send({ type: "refreshServer", id: server.id }), "refresh:" + server.id));
+      () => send({ type: "refreshServer", id: server.id }), "refresh:" + server.id,
+      t("Refresh %@", server.name)));
   }
 
   const section = h("section", "card server" + (server.isEnabled ? "" : " disabled"), head);

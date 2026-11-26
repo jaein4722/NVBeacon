@@ -290,6 +290,8 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
     }
     var hostCommand: String
     var isEnabled: Bool
+    /// Whose processes are highlighted; empty uses the SSH login user.
+    var processOwner: String
 
     init(
         id: String = UUID().uuidString,
@@ -302,7 +304,8 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
         remoteCommand: String = AppSettings.defaultRemoteCommand,
         memoryCommand: String = AppSettings.defaultMemoryCommand,
         hostCommand: String? = nil,
-        isEnabled: Bool = true
+        isEnabled: Bool = true,
+        processOwner: String = ""
     ) {
         self.id = id
         self.name = name
@@ -315,11 +318,13 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
         self.memoryCommand = memoryCommand
         self.hostCommand = RemoteMetricCommands.resolveHostCommand(hostCommand, legacyMemoryCommand: memoryCommand)
         self.isEnabled = isEnabled
+        self.processOwner = processOwner
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, sshTarget, sshPort, sshIdentityFilePath
         case sshAuthenticationMode, sshConnectionReuseMode, remoteCommand, memoryCommand, hostCommand, isEnabled
+        case processOwner
     }
 
     init(from decoder: Decoder) throws {
@@ -335,7 +340,8 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
             remoteCommand: try container.decode(String.self, forKey: .remoteCommand),
             memoryCommand: try container.decodeIfPresent(String.self, forKey: .memoryCommand) ?? AppSettings.defaultMemoryCommand,
             hostCommand: try container.decodeIfPresent(String.self, forKey: .hostCommand),
-            isEnabled: try container.decode(Bool.self, forKey: .isEnabled)
+            isEnabled: try container.decode(Bool.self, forKey: .isEnabled),
+            processOwner: try container.decodeIfPresent(String.self, forKey: .processOwner) ?? ""
         )
     }
 
@@ -379,6 +385,7 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
         copy.sshTarget = sshTarget.trimmingCharacters(in: .whitespacesAndNewlines)
         copy.sshPort = sshPort.trimmingCharacters(in: .whitespacesAndNewlines)
         copy.sshIdentityFilePath = NSString(string: sshIdentityFilePath.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
+        copy.processOwner = processOwner.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let trimmedCommand = remoteCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedCommand.isEmpty || trimmedCommand == AppSettings.legacyDefaultRemoteCommand {
@@ -424,19 +431,12 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
         using sshConfigHosts: [SSHConfigHost] = SSHConfigLoader.loadHosts(),
         fallbackLocalUsername: String? = NSUserName()
     ) -> String? {
-        if let explicitUsername = Self.normalizedUsername(from: sshTarget.components(separatedBy: "@").first, requiresAtSymbolIn: sshTarget) {
-            return explicitUsername
-        }
-
-        if let configuredUsername = sshConfigHosts
-            .first(where: { $0.alias == sshTarget })?
-            .user
-            .flatMap({ Self.normalizedUsername(from: $0) }) {
-            return configuredUsername
-        }
-
-        guard isConfigured else { return nil }
-        return Self.normalizedUsername(from: fallbackLocalUsername)
+        ProcessOwner.username(
+            override: processOwner,
+            sshTarget: sshTarget,
+            sshConfigUser: sshConfigHosts.first(where: { $0.alias == sshTarget })?.user,
+            localUsername: fallbackLocalUsername
+        )
     }
 
     static func fromLegacySettings(_ settings: AppSettings) -> ServerConfig? {
@@ -455,18 +455,6 @@ struct ServerConfig: Codable, Identifiable, Equatable, Sendable {
             hostCommand: settings.hostCommand,
             isEnabled: true
         ).normalized()
-    }
-
-    private static func normalizedUsername(from value: String?, requiresAtSymbolIn source: String? = nil) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        if let source, !source.contains("@") {
-            return nil
-        }
-
-        return trimmed.lowercased()
     }
 }
 
@@ -562,6 +550,11 @@ struct AppSettings: Codable, Equatable, Sendable {
     var showsNetworkUsage: Bool = true
     var idleNotificationSeconds: Int = 300
     var idleMemoryThresholdMB: Int = 50
+    /// Off by default, so a laptop that leaves the network or VPN is not alerted every time.
+    var alertsServerConnection: Bool = false
+    var connectionAlertDelayMinutes: Int = ConnectionAlertTracker.defaultAlertDelayMinutes
+    /// Opens or closes NVBeacon from any app; none by default.
+    var globalShortcut: GlobalShortcut?
 
     init(
         servers: [ServerConfig] = [],
@@ -594,7 +587,10 @@ struct AppSettings: Codable, Equatable, Sendable {
         collectsHostMemory: Bool = true,
         showsNetworkUsage: Bool = true,
         idleNotificationSeconds: Int = 300,
-        idleMemoryThresholdMB: Int = 50
+        idleMemoryThresholdMB: Int = 50,
+        alertsServerConnection: Bool = false,
+        connectionAlertDelayMinutes: Int = ConnectionAlertTracker.defaultAlertDelayMinutes,
+        globalShortcut: GlobalShortcut? = nil
     ) {
         self.servers = servers
         self.sshTarget = sshTarget
@@ -627,6 +623,9 @@ struct AppSettings: Codable, Equatable, Sendable {
         self.showsNetworkUsage = showsNetworkUsage
         self.idleNotificationSeconds = idleNotificationSeconds
         self.idleMemoryThresholdMB = idleMemoryThresholdMB
+        self.alertsServerConnection = alertsServerConnection
+        self.connectionAlertDelayMinutes = connectionAlertDelayMinutes
+        self.globalShortcut = globalShortcut
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -661,6 +660,9 @@ struct AppSettings: Codable, Equatable, Sendable {
         case showsNetworkUsage
         case idleNotificationSeconds
         case idleMemoryThresholdMB
+        case alertsServerConnection
+        case connectionAlertDelayMinutes
+        case globalShortcut
     }
 
     init(from decoder: Decoder) throws {
@@ -696,7 +698,12 @@ struct AppSettings: Codable, Equatable, Sendable {
             collectsHostMemory: try container.decodeIfPresent(Bool.self, forKey: .collectsHostMemory) ?? true,
             showsNetworkUsage: try container.decodeIfPresent(Bool.self, forKey: .showsNetworkUsage) ?? true,
             idleNotificationSeconds: try container.decodeIfPresent(Int.self, forKey: .idleNotificationSeconds) ?? 300,
-            idleMemoryThresholdMB: try container.decodeIfPresent(Int.self, forKey: .idleMemoryThresholdMB) ?? 50
+            idleMemoryThresholdMB: try container.decodeIfPresent(Int.self, forKey: .idleMemoryThresholdMB) ?? 50,
+            alertsServerConnection: try container.decodeIfPresent(Bool.self, forKey: .alertsServerConnection) ?? false,
+            connectionAlertDelayMinutes: try container.decodeIfPresent(Int.self, forKey: .connectionAlertDelayMinutes)
+                ?? ConnectionAlertTracker.defaultAlertDelayMinutes,
+            // An unreadable shortcut is dropped rather than failing all settings.
+            globalShortcut: (try? container.decodeIfPresent(GlobalShortcut.self, forKey: .globalShortcut)) ?? nil
         )
     }
 
@@ -749,6 +756,11 @@ struct AppSettings: Codable, Equatable, Sendable {
         copy.busyUtilizationThresholdPercent = min(max(busyUtilizationThresholdPercent, 0), 100)
         copy.idleNotificationSeconds = min(max(idleNotificationSeconds, 1), 3_600)
         copy.idleMemoryThresholdMB = min(max(idleMemoryThresholdMB, 0), 10_240)
+        let delays = ConnectionAlertTracker.alertDelayMinutesRange
+        copy.connectionAlertDelayMinutes = min(max(connectionAlertDelayMinutes, delays.lowerBound), delays.upperBound)
+        if let shortcut = globalShortcut, GlobalShortcut.problem(with: shortcut.modifiers, windows: false) != nil {
+            copy.globalShortcut = nil
+        }
 
         let trimmedCommand = remoteCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedCommand.isEmpty || trimmedCommand == Self.legacyDefaultRemoteCommand {
@@ -1012,6 +1024,8 @@ enum NotificationHistoryKind: String, Codable, Equatable, Sendable {
     case testNotificationScheduled
     case exitNotificationScheduled
     case idleNotificationScheduled
+    case serverDisconnected
+    case serverReconnected
 
     func title(in language: AppInterfaceLanguage) -> String {
         switch self {
@@ -1033,6 +1047,10 @@ enum NotificationHistoryKind: String, Codable, Equatable, Sendable {
             return language.text("Process exit notification sent")
         case .idleNotificationScheduled:
             return language.text("GPU idle notification sent")
+        case .serverDisconnected:
+            return language.text("Server disconnected")
+        case .serverReconnected:
+            return language.text("Server reconnected")
         }
     }
 }

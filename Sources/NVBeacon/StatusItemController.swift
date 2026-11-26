@@ -141,6 +141,17 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
+    /// The global shortcut does what a click on the menu bar item does, and brings
+    /// NVBeacon forward so the keyboard reaches the popover or window.
+    func toggleFromShortcut() {
+        if store.settings.displayMode == .window {
+            monitorWindowController.toggle(anchor: statusItemScreenFrame)
+        } else if let button = statusItem.button {
+            if !popover.isShown { NSApp.activate(ignoringOtherApps: true) }
+            togglePopover(button)
+        }
+    }
+
     @objc private func openSettings() {
         popover.performClose(nil)
         showSettingsAction?()
