@@ -6,11 +6,11 @@ NVBeacon has three clients: macOS, iPhone and iPad, and Windows (in the works). 
 
 | Tab | Contents |
 | --- | --- |
-| General | Launch at login, updates, language, Dock or taskbar icon |
+| General | Launch at login, updates (macOS), language, Dock icon (macOS) |
 | Servers | Server list and order, adding servers, the selected server's connection, authentication, password, SSH connection reuse, query commands and connection test |
 | Monitoring | Refresh interval, busy GPU detection, highlighting your own processes, host information, GPU history |
 | Notifications | Permission, GPU idle alert thresholds, active watches, recent history |
-| Display | Menu bar text, display mode (popover or window), keep window on top, theme, popover width and height, closing on outside click |
+| Display | Menu bar text (macOS) or tray icon (Windows), display mode (popover or window), keep window on top, theme, popover width and height, closing on outside click |
 | Advanced | Server backup, import and transfer, diagnostic information, reloading and clearing saved settings |
 | About | App identity, version and build, links, open source licenses (Windows), runtime snapshot |
 
@@ -21,6 +21,12 @@ Under General → Language, choose System or one of the languages in `Shared/Loc
 ## Windows
 
 General → Language offers the same choices as macOS. System follows the Windows display language.
+
+Windows has no update or Dock icon settings. Its own settings:
+
+- Display → Tray Icon: the badge style (Average + Busy, Average Util, Busy Count or Icon Only) and Color by load.
+- Advanced → Saved Settings: Open settings.json.
+- About: a Current Configuration card and Open Source Licenses.
 
 ## iPhone and iPad
 
