@@ -221,6 +221,23 @@ const BUSY_MODES = () => [
 function generalPane() {
   const d = ui.draft;
   const status = ui.data.launchAtLogin;
+  const app = section(t("App"), [
+    row(t("Language"), select("language", d.languagePreference, languageChoices(),
+      (value) => { d.languagePreference = value; changed(); })),
+  ]);
+  const shortcut = section(t("Keyboard Shortcut"), [shortcutRow()]);
+  // The Microsoft Store build starts through its package's startup task, which only
+  // Windows Settings can switch on or off.
+  if (status === "managedByWindows") {
+    return [
+      section(t("Startup"), [
+        row(t("Launch NVBeacon at login"),
+          button(t("Open Startup Settings"), () => send({ type: "openStartupSettings" }))),
+      ], t("Turn NVBeacon on or off in Windows Settings › Apps › Startup. It starts at login unless you turn it off there.")),
+      app,
+      shortcut,
+    ];
+  }
   const statusText = status === "enabled" ? t("On") : status === "otherLocation"
     ? t("Registered for another copy of NVBeacon") : t("Off");
   const startupRows = [
@@ -234,11 +251,8 @@ function generalPane() {
   return [
     section(t("Startup"), startupRows,
       t("Uses the per-user Run key, the same list as Task Manager's Startup apps.")),
-    section(t("App"), [
-      row(t("Language"), select("language", d.languagePreference, languageChoices(),
-        (value) => { d.languagePreference = value; changed(); })),
-    ]),
-    section(t("Keyboard Shortcut"), [shortcutRow()]),
+    app,
+    shortcut,
   ];
 }
 
@@ -702,7 +716,8 @@ function aboutPane() {
       [t("Refresh Interval"), d.pollIntervalSeconds + "s"],
       [t("Language"), (languageChoices().find((choice) => choice.value === d.languagePreference) || {}).label],
       [t("Theme"), theme[d.appearanceMode]],
-      [t("Launch at Login"), ui.data.launchAtLogin === "enabled" ? t("On") : t("Off")],
+      [t("Launch at Login"), ui.data.launchAtLogin === "managedByWindows" ? t("Windows Settings")
+        : ui.data.launchAtLogin === "enabled" ? t("On") : t("Off")],
       [t("Busy Detection"), busy[d.busyDetectionMode]],
     ]),
     infoCard(t("Runtime Snapshot"), runtimeRows),

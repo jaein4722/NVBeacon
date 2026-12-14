@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX manifest for the Microsoft Store build, filled in by package.ps1 -Msix.
+  Identity Name and Publisher, and PublisherDisplayName, must match the product's
+  identity in Partner Center (Product identity page); the Store re-signs the package.
+-->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap desktop rescap">
+  <Identity Name="LeeJaein.NVBeacon"
+            Publisher="CN=011832C8-0259-43EE-9137-91598B9E9E36"
+            Version="@VERSION@"
+            ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>NVBeacon</DisplayName>
+    <PublisherDisplayName>Lee Jaein</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="ko-kr" />
+    <Resource Language="zh-hans" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="NVBeacon.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="NVBeacon"
+                          Description="Monitor NVIDIA GPUs on your servers over SSH from the system tray."
+                          BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- Launch at login. Shown in Windows Settings › Apps › Startup, where the user
+             turns it off; the app's own toggle uses the Run key, which a packaged
+             app cannot write for the rest of Windows. -->
+        <desktop:Extension Category="windows.startupTask" Executable="NVBeacon.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="NVBeaconStartup" Enabled="true" DisplayName="NVBeacon" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

@@ -245,7 +245,6 @@ enum Resources {
     }
 
     static var userDataFolder: String {
-        let base = ProcessInfo.processInfo.environment["LOCALAPPDATA"] ?? NSTemporaryDirectory()
-        return base + #"\NVBeacon\WebView2"#
+        AppEnvironment.localFolder.appendingPathComponent("WebView2").windowsPath
     }
 }

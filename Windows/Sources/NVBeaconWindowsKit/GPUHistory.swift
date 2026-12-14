@@ -139,8 +139,7 @@ public actor GPUHistoryArchive {
     }
 
     public static var defaultDirectory: URL {
-        let base = ProcessInfo.processInfo.environment["LOCALAPPDATA"] ?? NSTemporaryDirectory()
-        return URL(fileURLWithPath: base).appendingPathComponent("NVBeacon").appendingPathComponent("GPUHistory")
+        AppEnvironment.localFolder.appendingPathComponent("GPUHistory")
     }
 
     /// A changed connection gets a new file, so history never mixes two machines.

@@ -221,8 +221,7 @@ enum Diagnostics {
     private static let start = ContinuousClock.now
 
     static var logURL: URL {
-        let base = ProcessInfo.processInfo.environment["LOCALAPPDATA"] ?? NSTemporaryDirectory()
-        return URL(fileURLWithPath: base).appendingPathComponent("NVBeacon").appendingPathComponent("diag.log")
+        AppEnvironment.localFolder.appendingPathComponent("diag.log")
     }
 
     static func log(_ text: @autoclosure () -> String) {

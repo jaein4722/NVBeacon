@@ -457,6 +457,7 @@
 "Open Settings with the gear button to add a server." = "톱니바퀴 버튼으로 설정을 열어 서버를 추가하세요.";
 "Open Settings with the gear button to configure a server." = "톱니바퀴 버튼으로 설정을 열어 서버를 추가하세요.";
 "Open Source Licenses" = "오픈소스 라이선스";
+"Open Startup Settings" = "시작 앱 설정 열기";
 "Open a brand-new SSH connection for every refresh. This is slower, but useful for unusual SSH servers." = "새로고침마다 완전히 새 SSH 연결을 엽니다. 더 느리지만 특이한 SSH 서버와는 더 잘 맞을 수 있습니다.";
 "Open settings.json" = "settings.json 열기";
 "Open the GitHub repository" = "GitHub 저장소 열기";
@@ -727,6 +728,7 @@
 "Trust and Connect" = "신뢰하고 연결";
 "Trust and Connect (%lld)" = "신뢰하고 연결 (%lld)";
 "Try Again" = "다시 시도";
+"Turn NVBeacon on or off in Windows Settings › Apps › Startup. It starts at login unless you turn it off there." = "Windows 설정 › 앱 › 시작 프로그램에서 켜고 끕니다. 그곳에서 끄지 않으면 로그인할 때 실행됩니다.";
 "Turning recording off keeps the saved history until you delete it." = "기록을 꺼도 저장된 기록은 삭제할 때까지 남아 있습니다.";
 "Unable to Complete Action" = "작업을 완료할 수 없습니다";
 "Unavailable" = "사용할 수 없음";
@@ -774,6 +776,7 @@
 "Width" = "너비";
 "Window" = "창";
 "Window keeps NVBeacon open like a normal app window." = "창은 NVBeacon을 일반 앱 창처럼 계속 띄워 둡니다.";
+"Windows Settings" = "Windows 설정";
 "Windows key shortcuts belong to Windows. Choose another." = "Windows 키 조합은 Windows가 사용합니다. 다른 단축키를 고르세요.";
 "Windows shows these as notifications from NVBeacon. If they do not appear, check Settings › System › Notifications and Do not disturb." = "Windows가 NVBeacon의 알림으로 표시합니다. 보이지 않으면 Windows 설정 › 시스템 › 알림과 방해 금지 모드를 확인하세요.";
 "Your GPUs, anywhere" = "내 GPU 모니터";

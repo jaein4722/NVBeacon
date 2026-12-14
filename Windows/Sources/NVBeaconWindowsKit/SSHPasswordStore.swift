@@ -9,8 +9,14 @@ import WinSDK
 public struct SSHPasswordStore: Sendable {
     public let prefix: String
 
-    public init(prefix: String = "NVBeacon/ssh-password/") {
+    public init(prefix: String = SSHPasswordStore.defaultPrefix) {
         self.prefix = prefix
+    }
+
+    /// The Microsoft Store build has its own prefix, so clearing saved settings or
+    /// uninstalling one build never deletes the other build's passwords.
+    public static var defaultPrefix: String {
+        AppEnvironment.isPackaged ? "NVBeacon-Store/ssh-password/" : "NVBeacon/ssh-password/"
     }
 
     func targetName(for serverID: String) -> String { prefix + serverID }

@@ -37,16 +37,20 @@ enum AppIdentity {
     }
 }
 
-/// Launch at login through the per-user Run key (no elevation needed).
+/// Launch at login through the per-user Run key (no elevation needed). The Store
+/// build cannot use it (Windows keeps a packaged app's registry writes to itself):
+/// its package declares a startup task, which the user turns on or off in
+/// Windows Settings › Apps › Startup.
 enum LaunchAtLogin {
     private static let key = #"Software\Microsoft\Windows\CurrentVersion\Run"#
     private static let valueName = "NVBeacon"
 
-    enum Status: String { case enabled, disabled, otherLocation }
+    enum Status: String { case enabled, disabled, otherLocation, managedByWindows }
 
     private static var command: String { "\"\(Resources.executablePath)\"" }
 
     static var status: Status {
+        if AppEnvironment.isPackaged { return .managedByWindows }
         guard let current = registeredCommand else { return .disabled }
         return current.caseInsensitiveCompare(command) == .orderedSame ? .enabled : .otherLocation
     }
@@ -72,6 +76,7 @@ enum LaunchAtLogin {
     /// Returns an error message, or nil on success.
     @discardableResult
     static func setEnabled(_ enabled: Bool) -> String? {
+        guard !AppEnvironment.isPackaged else { return nil }
         var handle: HKEY?
         let opened = key.withCString(encodedAs: UTF16.self) {
             RegCreateKeyExW(HKEY_CURRENT_USER, $0, 0, nil, 0, REGSAM(KEY_SET_VALUE), nil, &handle, nil)
@@ -167,6 +172,11 @@ enum Shell {
         let allowed = ["https://github.com/jaein4722/NVBeacon", "https://github.com/jaein4722", webView2DownloadPage]
         guard allowed.contains(url) else { return }
         _ = url.withCString(encodedAs: UTF16.self) { ShellExecuteW(nil, nil, $0, nil, nil, SW_SHOWNORMAL) }
+    }
+
+    /// Windows Settings › Apps › Startup, where the Store build's startup task is switched.
+    static func openStartupSettings() {
+        _ = "ms-settings:startupapps".withCString(encodedAs: UTF16.self) { ShellExecuteW(nil, nil, $0, nil, nil, SW_SHOWNORMAL) }
     }
 
     static func openInNotepad(_ path: String) {
