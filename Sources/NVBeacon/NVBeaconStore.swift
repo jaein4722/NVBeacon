@@ -602,6 +602,10 @@ final class NVBeaconStore: ObservableObject {
         restartPollingAndRefresh(resetErrorState: false)
     }
 
+    func handleDisplayWake() {
+        restartPollingAndRefresh(resetErrorState: false)
+    }
+
     func reportGlobalShortcutRegistration(succeeded: Bool) {
         if globalShortcutUnavailable == succeeded { globalShortcutUnavailable = !succeeded }
     }

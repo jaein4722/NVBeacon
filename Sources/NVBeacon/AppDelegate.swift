@@ -120,10 +120,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notificationCenter = NSWorkspace.shared.notificationCenter
 
         notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
-            .merge(with: notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification))
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.store.handleSystemWake()
+            }
+            .store(in: &cancellables)
+
+        // The Mac kept running while only the display slept: recover polling, keep the timers.
+        notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.store.handleDisplayWake()
             }
             .store(in: &cancellables)
     }
