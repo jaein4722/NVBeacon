@@ -8,8 +8,8 @@ public enum SummaryFormatter {
     }
 
     public static func gpuLine(_ gpu: GPUReading) -> String {
-        var parts = ["GPU \(gpu.index)  \(gpu.utilization)%",
-                     "\(gigabytes(fromMB: gpu.memoryUsedMB))/\(gigabytes(fromMB: gpu.memoryTotalMB)) GB"]
+        var parts = ["GPU \(gpu.index)  \(gpu.utilizationText)",
+                     gpu.isMemoryKnown ? "\(gigabytes(fromMB: gpu.memoryUsedMB))/\(gigabytes(fromMB: gpu.memoryTotalMB)) GB" : "— GB"]
         if let temperature = gpu.temperatureCelsius { parts.append("\(temperature)°C") }
         parts.append(gpu.processes.isEmpty ? "idle" : "\(gpu.processes.count) proc")
         return parts.joined(separator: "  ·  ") + "  —  \(gpu.name)"

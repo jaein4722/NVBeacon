@@ -47,16 +47,7 @@ public enum MetricsParser {
 
         let processesByGPU = Dictionary(grouping: enrichedProcesses, by: \.gpuUUID)
         return gpus.map { gpu in
-            GPUReading(
-                index: gpu.index,
-                name: gpu.name,
-                uuid: gpu.uuid,
-                utilization: gpu.utilization,
-                memoryUsedMB: gpu.memoryUsedMB,
-                memoryTotalMB: gpu.memoryTotalMB,
-                temperatureCelsius: gpu.temperatureCelsius,
-                processes: gpu.uuid.flatMap { processesByGPU[$0] } ?? []
-            )
+            gpu.replacingProcesses(gpu.uuid.flatMap { processesByGPU[$0] } ?? [])
         }
     }
 
@@ -216,32 +207,28 @@ public enum MetricsParser {
             throw MetricsParseError.invalidOutput(line)
         }
 
-        if columns.count >= 7 {
-            return GPUReading(
-                index: index,
-                name: columns[1],
-                uuid: columns[2],
-                utilization: Int(columns[3]) ?? 0,
-                memoryUsedMB: Int(columns[4]) ?? 0,
-                memoryTotalMB: Int(columns[5]) ?? 0,
-                temperatureCelsius: columns[6] == "N/A" ? nil : Int(columns[6]),
-                processes: []
-            )
-        }
-
-        guard columns.count >= 6 else {
+        // The current format adds the UUID after the name.
+        let hasUUID = columns.count >= 7
+        guard hasUUID || columns.count >= 6 else {
             throw MetricsParseError.invalidOutput(line)
         }
 
+        let values = columns.dropFirst(hasUUID ? 3 : 2).map { Int($0) }
+        let utilization = values[0]
+        let memoryUsed = values[1]
+        let memoryTotal = values[2]
+        let isMemoryKnown = memoryUsed != nil && memoryTotal != nil
         return GPUReading(
             index: index,
             name: columns[1],
-            uuid: nil,
-            utilization: Int(columns[2]) ?? 0,
-            memoryUsedMB: Int(columns[3]) ?? 0,
-            memoryTotalMB: Int(columns[4]) ?? 0,
-            temperatureCelsius: columns[5] == "N/A" ? nil : Int(columns[5]),
-            processes: []
+            uuid: hasUUID ? columns[2] : nil,
+            utilization: utilization ?? 0,
+            memoryUsedMB: isMemoryKnown ? memoryUsed ?? 0 : 0,
+            memoryTotalMB: isMemoryKnown ? memoryTotal ?? 0 : 0,
+            temperatureCelsius: values[3],
+            processes: [],
+            isUtilizationKnown: utilization != nil,
+            isMemoryKnown: isMemoryKnown
         )
     }
 
