@@ -4,6 +4,8 @@ import Foundation
 struct GPUIdleWatchTrackingState: Equatable, Sendable {
     var idleSince: Date?
     var hasHandledCurrentIdleStretch = false
+    /// A notification for this stretch failed and the user was told once; it is retried each poll.
+    var hasReportedFailedAlert = false
     var lastSampleAt: Date?
 
     /// A gap this long between samples (sleep, a stalled server) means the GPU was
@@ -19,6 +21,7 @@ struct GPUIdleWatchTrackingState: Equatable, Sendable {
         guard isIdle else {
             idleSince = nil
             hasHandledCurrentIdleStretch = false
+            hasReportedFailedAlert = false
             return nil
         }
         if let lastSampleAt, date.timeIntervalSince(lastSampleAt) > maximumGap {
@@ -550,7 +553,7 @@ final class NVBeaconStore: ObservableObject {
         }
         do {
             let reading = try await fetcher.fetchSummary(
-                settings: server.normalized().connectionSettings(from: settings),
+                settings: Self.connectionTestSettings(for: server, from: settings),
                 password: effectivePassword.isEmpty ? nil : effectivePassword
             )
             return .success(gpuCount: reading.snapshot.gpus.count)
@@ -559,6 +562,14 @@ final class NVBeaconStore: ObservableObject {
         } catch {
             return .failure(message: error.localizedDescription)
         }
+    }
+
+    /// A test always logs in again: a connection kept open for polling is shared by
+    /// every server with the same host, port and user, so it would pass a changed key or password.
+    nonisolated static func connectionTestSettings(for server: ServerConfig, from settings: AppSettings) -> AppSettings {
+        var testSettings = server.normalized().connectionSettings(from: settings)
+        testSettings.sshConnectionReuseMode = .newConnectionEachRefresh
+        return testSettings
     }
 
     /// Display preferences changed from the popover, the window or the menu.
@@ -895,12 +906,13 @@ final class NVBeaconStore: ObservableObject {
                     var mergedSnapshot = reading.snapshot.mergingResolvedProcessMetadata(from: state.snapshot)
                     mergedSnapshot.hostCPU = updateCPUUsage(for: serverID, sample: mergedSnapshot.hostCPUSample)
                     let networkUsage = updateNetworkUsage(for: serverID, sample: reading.networkSample)
+                    // The server stays marked as refreshing until the work below is done, so a
+                    // manual refresh in the meantime cannot check the same exited process twice.
                     updateServerState(serverID) { state in
                         state.snapshot = mergedSnapshot
                         state.networkUsage = networkUsage
                         state.detectedSSHUserID = settings.highlightsMyProcesses ? detectedSSHUserID : nil
                         state.lastErrorMessage = nil
-                        state.isRefreshing = false
                     }
 
                     if let server = server(for: serverID) {
@@ -914,6 +926,9 @@ final class NVBeaconStore: ObservableObject {
                             password: password.isEmpty ? nil : password
                         )
                         await evaluateWatchedIdleGPUs(using: mergedSnapshot, server: server)
+                    }
+                    if generation == pollingGeneration {
+                        updateServerState(serverID) { $0.isRefreshing = false }
                     }
                 case .failure(let serverID, let message):
                     updateServerState(serverID) { state in
@@ -1386,7 +1401,10 @@ final class NVBeaconStore: ObservableObject {
                 idleDurationSeconds: Int(idleDuration.rounded()),
                 memoryUsedMB: gpu.memoryUsedMB
             )
-            trackingState.hasHandledCurrentIdleStretch = true
+            // Only a delivered alert ends the stretch; a failed one is tried again next poll.
+            trackingState.hasHandledCurrentIdleStretch = didSchedule
+            let reportsFailure = !didSchedule && !trackingState.hasReportedFailedAlert
+            if !didSchedule { trackingState.hasReportedFailedAlert = true }
             idleWatchTrackingStates[watch.id] = trackingState
 
             if didSchedule {
@@ -1398,7 +1416,7 @@ final class NVBeaconStore: ObservableObject {
                         detail: t("Idle %@s · %@MB", Int(idleDuration.rounded()), gpu.memoryUsedMB)
                     )
                 )
-            } else {
+            } else if reportsFailure {
                 failedNotificationGPUIndices.append(watch.gpuIndex)
             }
         }

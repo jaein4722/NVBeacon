@@ -105,3 +105,44 @@ private struct PSFixture: RemoteCommandExecuting {
     reloaded.removeWatch(id: reloaded.idleWatches[0].id)
     #expect(reloaded.idleWatches.isEmpty)
 }
+
+@Test func writesFromServersPolledAtOnceKeepEveryChange() {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("nvbeacon-watches-\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = WatchStore(fileURL: file)
+    DispatchQueue.concurrentPerform(iterations: 100) { _ in
+        store.record(NotificationHistoryEntry(kind: .idleNotificationScheduled))
+    }
+    #expect(WatchStore(fileURL: file).recentHistory().count == 100)
+}
+
+@Test func aPollThatChangesNothingDoesNotRewriteTheFile() async throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("nvbeacon-watches-\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let server = ServerSettings(name: "Lab", sshTarget: "lab")
+    let store = WatchStore(fileURL: file)
+    store.toggleIdleWatch(gpu: gpu(0, util: 50, memory: 500), server: server, snapshotTakenAt: nil, idleSeconds: 60, memoryThresholdMB: 50)
+    try FileManager.default.removeItem(at: file)
+
+    _ = await store.evaluate(snapshot: GPUSnapshot(takenAt: Date(), gpus: [gpu(0, util: 50, memory: 500)]), server: server,
+                             settings: WindowsSettings(), language: .english, transport: AnyRemoteCommandExecutor(PSFixture(running: [])))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+}
+
+@Test func anUnreadableFileIsKeptBeforeItIsReplaced() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nvbeacon-watches-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("watches.json")
+    try Data("{ not json".utf8).write(to: file)
+
+    let store = WatchStore(fileURL: file)
+    #expect(store.idleWatches.isEmpty)
+    let copy = try #require(store.preservedCopy)
+    #expect(copy.lastPathComponent.hasPrefix("watches-unreadable-"))
+    #expect(try Data(contentsOf: copy) == Data("{ not json".utf8))
+    store.toggleIdleWatch(gpu: gpu(0, util: 0, memory: 0), server: ServerSettings(sshTarget: "lab"), snapshotTakenAt: nil,
+                          idleSeconds: 60, memoryThresholdMB: 50)
+    #expect(WatchStore(fileURL: file).idleWatches.count == 1)
+    #expect(FileManager.default.fileExists(atPath: copy.path))
+}

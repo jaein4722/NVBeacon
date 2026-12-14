@@ -252,14 +252,8 @@ public enum SettingsStore {
             if let data = try? Data(contentsOf: url), let settings = try? JSONDecoder().decode(WindowsSettings.self, from: data) {
                 return LoadResult(settings: settings.sanitized())
             }
-            // Local time from Windows: Foundation's time zone resolves to UTC in this toolchain.
-            var time = SYSTEMTIME()
-            GetLocalTime(&time)
-            let stamp = String(format: "%04d%02d%02d-%02d%02d%02d", Int(time.wYear), Int(time.wMonth), Int(time.wDay),
-                               Int(time.wHour), Int(time.wMinute), Int(time.wSecond))
-            let copy = url.deletingLastPathComponent().appendingPathComponent("settings-unreadable-\(stamp).json")
-            let preserved = (try? FileManager.default.copyItem(at: url, to: copy)) != nil
-            return LoadResult(settings: WindowsSettings(), unreadable: true, preservedCopy: preserved ? copy : nil)
+            return LoadResult(settings: WindowsSettings(), unreadable: true,
+                              preservedCopy: preserveUnreadableCopy(of: url, name: "settings"))
         }
         var settings = WindowsSettings()
         if let text = try? String(contentsOf: legacyServerFile, encoding: .utf8) {
