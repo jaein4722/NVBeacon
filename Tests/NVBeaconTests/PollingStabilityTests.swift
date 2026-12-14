@@ -21,7 +21,12 @@ private actor RefreshLog {
             }
         )
     }
-    try await Task.sleep(for: .milliseconds(400))
+    // Wait for the fast server's refreshes rather than a fixed time: a busy CI runner
+    // stretches every sleep. The slow refresh still hangs far beyond this deadline.
+    let deadline = ContinuousClock.now + .seconds(10)
+    while await log.count("fast") < 5, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(20))
+    }
     polling.cancel()
     await polling.value
 
