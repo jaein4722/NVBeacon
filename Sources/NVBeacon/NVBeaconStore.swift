@@ -906,12 +906,13 @@ final class NVBeaconStore: ObservableObject {
                     var mergedSnapshot = reading.snapshot.mergingResolvedProcessMetadata(from: state.snapshot)
                     mergedSnapshot.hostCPU = updateCPUUsage(for: serverID, sample: mergedSnapshot.hostCPUSample)
                     let networkUsage = updateNetworkUsage(for: serverID, sample: reading.networkSample)
+                    // The server stays marked as refreshing until the work below is done, so a
+                    // manual refresh in the meantime cannot check the same exited process twice.
                     updateServerState(serverID) { state in
                         state.snapshot = mergedSnapshot
                         state.networkUsage = networkUsage
                         state.detectedSSHUserID = settings.highlightsMyProcesses ? detectedSSHUserID : nil
                         state.lastErrorMessage = nil
-                        state.isRefreshing = false
                     }
 
                     if let server = server(for: serverID) {
@@ -925,6 +926,9 @@ final class NVBeaconStore: ObservableObject {
                             password: password.isEmpty ? nil : password
                         )
                         await evaluateWatchedIdleGPUs(using: mergedSnapshot, server: server)
+                    }
+                    if generation == pollingGeneration {
+                        updateServerState(serverID) { $0.isRefreshing = false }
                     }
                 case .failure(let serverID, let message):
                     updateServerState(serverID) { state in
