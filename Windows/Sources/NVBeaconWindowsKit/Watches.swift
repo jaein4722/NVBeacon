@@ -202,16 +202,29 @@ public final class WatchStore: @unchecked Sendable {
     private var saved: Saved
     private var tracking: [String: IdleTracking] = [:]
     private let fileURL: URL?
+    /// Held across reading the state and writing the file, so writes from
+    /// servers polled at the same time land in order and the newest state wins.
+    private let writeLock = NSLock()
+    private var lastWritten: Saved?
 
     public init(fileURL: URL?) {
         self.fileURL = fileURL
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder.iso.decode(Saved.self, from: data) {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else {
+            saved = Saved()
+            return
+        }
+        if let decoded = try? JSONDecoder.iso.decode(Saved.self, from: data) {
             saved = decoded
+            lastWritten = decoded
         } else {
+            // Keep a copy of a file that cannot be read before it is replaced.
+            preservedCopy = preserveUnreadableCopy(of: fileURL, name: "watches")
             saved = Saved()
         }
     }
+
+    /// The copy of an unreadable watches file kept at launch, if there was one.
+    public private(set) var preservedCopy: URL?
 
     public static var defaultFileURL: URL { SettingsStore.folder.appendingPathComponent("watches.json") }
 
@@ -420,9 +433,13 @@ public final class WatchStore: @unchecked Sendable {
 
     private func persist() {
         guard let fileURL else { return }
-        let snapshot = lock.withLock { saved }
-        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder.iso.encode(snapshot) { try? data.writeReliably(to: fileURL) }
+        writeLock.withLock {
+            let snapshot = lock.withLock { saved }
+            guard snapshot != lastWritten else { return }
+            try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            guard let data = try? JSONEncoder.iso.encode(snapshot), (try? data.writeReliably(to: fileURL)) != nil else { return }
+            lastWritten = snapshot
+        }
     }
 }
 

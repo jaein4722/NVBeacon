@@ -1,4 +1,5 @@
 import Foundation
+import WinSDK
 
 extension Data {
     /// Writes atomically (temp file, then rename), retrying briefly when Windows
@@ -22,4 +23,16 @@ extension Data {
             throw lastError ?? error
         }
     }
+}
+
+/// Copies a file that could not be read next to it as `<name>-unreadable-<local time>.json`,
+/// before the app replaces it with defaults. Returns the copy, or nil if copying failed.
+func preserveUnreadableCopy(of url: URL, name: String) -> URL? {
+    // Local time from Windows: Foundation's time zone resolves to UTC in this toolchain.
+    var time = SYSTEMTIME()
+    GetLocalTime(&time)
+    let stamp = String(format: "%04d%02d%02d-%02d%02d%02d", Int(time.wYear), Int(time.wMonth), Int(time.wDay),
+                       Int(time.wHour), Int(time.wMinute), Int(time.wSecond))
+    let copy = url.deletingLastPathComponent().appendingPathComponent("\(name)-unreadable-\(stamp).json")
+    return (try? FileManager.default.copyItem(at: url, to: copy)) != nil ? copy : nil
 }

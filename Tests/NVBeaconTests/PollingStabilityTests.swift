@@ -65,9 +65,11 @@ private actor RefreshLog {
 
     // Busy resets the stretch and the alert state.
     state.hasHandledCurrentIdleStretch = true
+    state.hasReportedFailedAlert = true
     #expect(state.record(isIdle: false, at: start.addingTimeInterval(3_640), maximumGap: gap) == nil)
     #expect(state.idleSince == nil)
     #expect(state.hasHandledCurrentIdleStretch == false)
+    #expect(state.hasReportedFailedAlert == false)
 }
 
 @Test func anAlertAlreadySentIsNotRepeatedAfterAGap() {
@@ -114,4 +116,13 @@ private actor RefreshLog {
     #expect(StatusMenuView.ageText(185, language: .english) == "3m")
     #expect(StatusMenuView.ageText(185, language: .korean) == "3분")
     #expect(StatusMenuView.ageText(3_900, language: .korean) == "1시간 5분")
+}
+
+@Test func connectionTestAlwaysLogsInAgain() {
+    let server = ServerConfig(name: "GPU", sshTarget: "gpu-a", sshConnectionReuseMode: .reuseWhenPossible)
+    let settings = NVBeaconStore.connectionTestSettings(for: server, from: AppSettings())
+    #expect(settings.sshTarget == "gpu-a")
+    #expect(settings.sshConnectionReuseMode == .newConnectionEachRefresh)
+    let arguments = SSHMetricsFetcher.buildSSHArguments(settings: settings, prefersPasswordAuth: false, remoteCommand: "true")
+    #expect(!arguments.contains { $0.hasPrefix("ControlMaster") || $0.hasPrefix("ControlPath") })
 }

@@ -101,3 +101,11 @@ private func snapshot(at seconds: TimeInterval, utilization: Int) -> GPUSnapshot
     #expect(try await archive.load(serverID: "s", fingerprint: "f").isEmpty)
     #expect(try await GPUHistoryArchive(directory: directory).load(serverID: "s", fingerprint: "f").isEmpty)
 }
+
+@Test func unreportedUtilizationIsNotChartedAsZero() throws {
+    let unknown = GPUSnapshot(takenAt: Date(timeIntervalSince1970: 60),
+                              gpus: try MetricsParser.parse("0, GPU, GPU-0, [N/A], 0, 1000, 40"))
+    #expect(GPUHistorySample.accumulating(unknown, users: nil, into: []).isEmpty)
+    let pending = GPUHistorySample.accumulating(snapshot(at: 70, utilization: 40), users: nil, into: [])
+    #expect(GPUHistorySample.accumulating(unknown, users: nil, into: pending) == pending)
+}

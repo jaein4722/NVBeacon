@@ -376,9 +376,13 @@ public final class ServerMonitor: @unchecked Sendable {
             userID = try? await Self.fetchRemoteUserID(username: username, transport: transport)
         }
         let maximum = maximumSampleInterval
+        // After a successful poll the server stays marked as refreshing until `afterPoll`
+        // is done, so a manual refresh in the meantime cannot alert on the same exit twice.
+        let finishesAfterPoll: Bool
+        if afterPoll != nil, case .success = result { finishesAfterPoll = true } else { finishesAfterPoll = false }
         lock.withLock {
             var state = states[index]
-            state.isRefreshing = false
+            state.isRefreshing = finishesAfterPoll
             state.passwordMissing = false
             state.lastAttempt = Date()
             switch result {
@@ -412,9 +416,12 @@ public final class ServerMonitor: @unchecked Sendable {
         }
         onChange()
         let users = await userUtilization
-        if let afterPoll, let merged = lock.withLock({ states[index].snapshot }), case .success = result {
+        guard finishesAfterPoll else { return }
+        if let afterPoll, let merged = lock.withLock({ states[index].snapshot }) {
             await afterPoll(PollResult(server: server, snapshot: merged, transport: detailsTransport, userUtilization: users))
         }
+        lock.withLock { states[index].isRefreshing = false }
+        onChange()
     }
 
     // MARK: Process details (macOS `loadProcessDetails`)

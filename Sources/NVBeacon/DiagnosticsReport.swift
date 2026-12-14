@@ -63,8 +63,8 @@ enum DiagnosticsReport {
                 // are deliberately not included.
                 let model = String(gpu.name.components(separatedBy: .controlCharacters).joined().prefix(120))
                 lines.append("  GPU " + String(gpu.index) + ": " + model
-                    + ", utilization=" + String(gpu.utilization) + "%"
-                    + ", memory=" + String(gpu.memoryUsedMB) + "/" + String(gpu.memoryTotalMB) + " MB")
+                    + ", utilization=" + (gpu.isUtilizationKnown ? String(gpu.utilization) + "%" : "N/A")
+                    + ", memory=" + (gpu.isMemoryKnown ? String(gpu.memoryUsedMB) + "/" + String(gpu.memoryTotalMB) + " MB" : "N/A"))
             }
             if let memory = snapshot.hostMemory {
                 lines.append("  Host RAM KiB: total=" + String(memory.totalKiB) + ", available=" + String(memory.availableKiB))

@@ -16,7 +16,8 @@ struct FleetOverview: View {
         }
         let gpus = snapshots.flatMap(\.gpus)
         let busy = gpus.filter { store.isBusy($0) }.count
-        let average = gpus.isEmpty ? nil : Int((Double(gpus.reduce(0) { $0 + $1.utilization }) / Double(gpus.count)).rounded())
+        let measured = gpus.filter(\.isUtilizationKnown)
+        let average = measured.isEmpty ? nil : Int((Double(measured.reduce(0) { $0 + $1.utilization }) / Double(measured.count)).rounded())
         let processes = gpus.reduce(0) { $0 + $1.processes.count }
         MonitorSummaryGrid {
             MonitorSummaryTile("Average GPU", Text(verbatim: average.map { "\($0)%" } ?? "—"))
@@ -435,8 +436,10 @@ struct CompactGPUReading: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                MonitorGauge(title: "GPU", value: gpu.utilization, color: MonitorInk.load)
-                MonitorGauge(title: "VRAM", value: gpu.memoryUsagePercent, color: MonitorInk.memory)
+                MonitorGauge(title: "GPU", value: gpu.utilization, color: MonitorInk.load,
+                             detail: gpu.isUtilizationKnown ? nil : "—")
+                MonitorGauge(title: "VRAM", value: gpu.memoryUsagePercent, color: MonitorInk.memory,
+                             detail: gpu.isMemoryKnown ? nil : "—")
             }
         }
         .accessibilityElement(children: .combine)

@@ -799,7 +799,7 @@ final class TrayApp {
             "visibleGPUs": gpus.count,
             "busyGPUs": gpus.filter(settings.isBusy).count,
             "processes": gpus.reduce(0) { $0 + $1.processes.count },
-            "averageUtilization": gpus.isEmpty ? 0 : gpus.reduce(0) { $0 + $1.utilization } / gpus.count,
+            "averageUtilization": GPUSnapshot(takenAt: Date(), gpus: gpus).averageUtilization,
             "serverErrors": active.filter { $0.lastError != nil }.count,
         ])
     }
