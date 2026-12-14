@@ -117,3 +117,12 @@ private actor RefreshLog {
     #expect(StatusMenuView.ageText(185, language: .korean) == "3분")
     #expect(StatusMenuView.ageText(3_900, language: .korean) == "1시간 5분")
 }
+
+@Test func connectionTestAlwaysLogsInAgain() {
+    let server = ServerConfig(name: "GPU", sshTarget: "gpu-a", sshConnectionReuseMode: .reuseWhenPossible)
+    let settings = NVBeaconStore.connectionTestSettings(for: server, from: AppSettings())
+    #expect(settings.sshTarget == "gpu-a")
+    #expect(settings.sshConnectionReuseMode == .newConnectionEachRefresh)
+    let arguments = SSHMetricsFetcher.buildSSHArguments(settings: settings, prefersPasswordAuth: false, remoteCommand: "true")
+    #expect(!arguments.contains { $0.hasPrefix("ControlMaster") || $0.hasPrefix("ControlPath") })
+}

@@ -553,7 +553,7 @@ final class NVBeaconStore: ObservableObject {
         }
         do {
             let reading = try await fetcher.fetchSummary(
-                settings: server.normalized().connectionSettings(from: settings),
+                settings: Self.connectionTestSettings(for: server, from: settings),
                 password: effectivePassword.isEmpty ? nil : effectivePassword
             )
             return .success(gpuCount: reading.snapshot.gpus.count)
@@ -562,6 +562,14 @@ final class NVBeaconStore: ObservableObject {
         } catch {
             return .failure(message: error.localizedDescription)
         }
+    }
+
+    /// A test always logs in again: a connection kept open for polling is shared by
+    /// every server with the same host, port and user, so it would pass a changed key or password.
+    nonisolated static func connectionTestSettings(for server: ServerConfig, from settings: AppSettings) -> AppSettings {
+        var testSettings = server.normalized().connectionSettings(from: settings)
+        testSettings.sshConnectionReuseMode = .newConnectionEachRefresh
+        return testSettings
     }
 
     /// Display preferences changed from the popover, the window or the menu.
