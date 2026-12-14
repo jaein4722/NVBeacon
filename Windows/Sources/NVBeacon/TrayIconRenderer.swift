@@ -25,7 +25,8 @@ enum TrayIconRenderer {
 
     static func summary(for states: [ServerState], settings: WindowsSettings) -> Summary {
         let gpus = states.flatMap { $0.snapshot?.gpus ?? [] }
-        let average = gpus.isEmpty ? nil : Int((Double(gpus.reduce(0) { $0 + $1.utilization }) / Double(gpus.count)).rounded())
+        let measured = gpus.filter(\.isUtilizationKnown)
+        let average = measured.isEmpty ? nil : Int((Double(measured.reduce(0) { $0 + $1.utilization }) / Double(measured.count)).rounded())
         return Summary(average: average, busy: gpus.filter(settings.isBusy).count, total: gpus.count,
                        hasError: states.contains { $0.lastError != nil || $0.passwordRejected })
     }

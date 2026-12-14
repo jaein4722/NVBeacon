@@ -19,10 +19,15 @@ public struct GPUReading: Identifiable, Equatable, Sendable {
     public let memoryTotalMB: Int
     public let temperatureCelsius: Int?
     public let processes: [GPUProcessReading]
+    /// False when nvidia-smi printed "[N/A]" or "N/A"; `utilization` is then 0.
+    public let isUtilizationKnown: Bool
+    /// False when used or total memory was not reported; both are then 0.
+    public let isMemoryKnown: Bool
 
     public init(index: Int, name: String, uuid: String?, utilization: Int,
                 memoryUsedMB: Int, memoryTotalMB: Int, temperatureCelsius: Int?,
-                processes: [GPUProcessReading]) {
+                processes: [GPUProcessReading],
+                isUtilizationKnown: Bool = true, isMemoryKnown: Bool = true) {
         self.index = index
         self.name = name
         self.uuid = uuid
@@ -31,9 +36,24 @@ public struct GPUReading: Identifiable, Equatable, Sendable {
         self.memoryTotalMB = memoryTotalMB
         self.temperatureCelsius = temperatureCelsius
         self.processes = processes
+        self.isUtilizationKnown = isUtilizationKnown
+        self.isMemoryKnown = isMemoryKnown
     }
 
     public var id: Int { index }
+
+    /// The same reading with another process list.
+    public func replacingProcesses(_ processes: [GPUProcessReading]) -> GPUReading {
+        GPUReading(index: index, name: name, uuid: uuid, utilization: utilization,
+                   memoryUsedMB: memoryUsedMB, memoryTotalMB: memoryTotalMB,
+                   temperatureCelsius: temperatureCelsius, processes: processes,
+                   isUtilizationKnown: isUtilizationKnown, isMemoryKnown: isMemoryKnown)
+    }
+
+    /// "50%", or "—" when the driver did not report it.
+    public var utilizationText: String {
+        isUtilizationKnown ? "\(utilization)%" : "—"
+    }
 
     public var utilizationRatio: Double {
         Double(utilization) / 100.0
@@ -68,17 +88,18 @@ public struct GPUReading: Identifiable, Equatable, Sendable {
         switch mode {
         case .activeProcess:
             return !processes.isEmpty
+        // A value the driver did not report never makes a GPU look free.
         case .memoryThreshold:
-            return memoryUsedMB > memoryThresholdMB
+            return !isMemoryKnown || memoryUsedMB > memoryThresholdMB
         case .activeProcessOrMemoryThreshold:
-            return !processes.isEmpty || memoryUsedMB > memoryThresholdMB
+            return !processes.isEmpty || !isMemoryKnown || memoryUsedMB > memoryThresholdMB
         case .utilizationThreshold:
-            return utilization >= utilizationThreshold
+            return !isUtilizationKnown || utilization >= utilizationThreshold
         }
     }
 
     public func isIdle(memoryThresholdMB: Int) -> Bool {
-        utilization == 0 && memoryUsedMB <= memoryThresholdMB
+        isUtilizationKnown && isMemoryKnown && utilization == 0 && memoryUsedMB <= memoryThresholdMB
     }
 }
 
@@ -146,8 +167,9 @@ public struct GPUSnapshot: Equatable, Sendable {
     public var hostCPUSample: HostCPUSample? = nil
 
     public var averageUtilization: Int {
-        guard !gpus.isEmpty else { return 0 }
-        return gpus.map(\.utilization).reduce(0, +) / gpus.count
+        let known = gpus.filter(\.isUtilizationKnown)
+        guard !known.isEmpty else { return 0 }
+        return known.map(\.utilization).reduce(0, +) / known.count
     }
 
     public var totalProcessCount: Int {
@@ -178,16 +200,7 @@ public struct GPUSnapshot: Equatable, Sendable {
                 )
             }
 
-            return GPUReading(
-                index: gpu.index,
-                name: gpu.name,
-                uuid: gpu.uuid,
-                utilization: gpu.utilization,
-                memoryUsedMB: gpu.memoryUsedMB,
-                memoryTotalMB: gpu.memoryTotalMB,
-                temperatureCelsius: gpu.temperatureCelsius,
-                processes: mergedProcesses
-            )
+            return gpu.replacingProcesses(mergedProcesses)
         }
 
         return GPUSnapshot(takenAt: takenAt, gpus: mergedGPUs, hostMemory: hostMemory, hostCPU: hostCPU, networkSample: networkSample, hostCPUSample: hostCPUSample, sshUserID: sshUserID)
@@ -206,16 +219,7 @@ public struct GPUSnapshot: Equatable, Sendable {
                 return refreshedProcess.mergingResolvedMetadata(from: process)
             }
 
-            return GPUReading(
-                index: gpu.index,
-                name: gpu.name,
-                uuid: gpu.uuid,
-                utilization: gpu.utilization,
-                memoryUsedMB: gpu.memoryUsedMB,
-                memoryTotalMB: gpu.memoryTotalMB,
-                temperatureCelsius: gpu.temperatureCelsius,
-                processes: updatedProcesses
-            )
+            return gpu.replacingProcesses(updatedProcesses)
         }
 
         return GPUSnapshot(takenAt: takenAt, gpus: updatedGPUs, hostMemory: hostMemory, hostCPU: hostCPU, networkSample: networkSample, hostCPUSample: hostCPUSample, sshUserID: sshUserID)

@@ -36,7 +36,8 @@ public struct GPUHistorySample: Codable, Equatable, Sendable, Identifiable {
     public static func accumulating(_ snapshot: GPUSnapshot, users: [Int: [String: Double]]?, into pending: [Self]) -> [Self] {
         let minute = minute(of: snapshot.takenAt)
         var result = pending
-        for gpu in snapshot.gpus {
+        // A GPU whose utilization was not reported is left out rather than charted as 0%.
+        for gpu in snapshot.gpus where gpu.isUtilizationKnown {
             let index = result.firstIndex { $0.gpuIndex == gpu.index && $0.gpuUUID == gpu.uuid }
             var sample = index.map { result[$0] } ?? Self(timestamp: minute, gpuIndex: gpu.index, gpuUUID: gpu.uuid)
             sample.totalSum += Double(gpu.utilization)

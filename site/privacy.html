@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy Policy | NVBeacon</title>
-  <meta name="description" content="How NVBeacon for iPhone and iPad handles server profiles, credentials, monitoring data and optional transfers.">
+  <meta name="description" content="How NVBeacon for iPhone, iPad and Windows handles server profiles, credentials, monitoring data and optional transfers.">
   <link rel="canonical" href="https://jaein4722.github.io/NVBeacon/privacy.html">
   <link rel="icon" type="image/png" href="./assets/favicon-64.png">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
@@ -50,6 +50,22 @@
         <p>If you email <a href="mailto:jaein4722@gmail.com">jaein4722@gmail.com</a>, the maintainer receives your email address, message and any attachments you include to answer your request. This is voluntary support correspondence, not automatic collection by the app. The mailbox is hosted by Gmail, subject to <a href="https://policies.google.com/privacy">Google’s privacy policy</a>. You can use the same address to ask about or request deletion of your support messages.</p>
         <h3>Website, contact and changes</h3>
         <p>These pages are hosted by GitHub Pages and contain no added analytics or advertising scripts. GitHub processes website requests under its <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>. For questions, use the <a href="./support.html">support page</a> or <a href="https://github.com/jaein4722/NVBeacon/issues">issue tracker</a>. Do not post credentials or private server details. Updates to this policy will appear here with a revised date.</p>
+
+        <h2 id="privacy-windows-en">NVBeacon for Windows</h2>
+        <p class="document-meta">Last updated: December 15, 2026</p>
+        <p>This part covers the Windows app, from the Microsoft Store or from the installer on GitHub. It connects directly to SSH servers you choose; you do not need an NVBeacon account. Support messages and this website are handled as described above.</p>
+        <h3>What stays on your PC</h3>
+        <p>Server names, addresses, ports, usernames, SSH key file paths, monitoring commands, watches and app preferences are stored in files in your Windows user profile: in the app’s own package folder for the Microsoft Store version, and under AppData for the GitHub version. Saved passwords are stored in Windows Credential Manager for your Windows account. Host keys you accept are saved by the Windows OpenSSH client in your own known_hosts file.</p>
+        <p>GPU and host readings and process details are held in memory for display. If you turn on GPU History, the app keeps 24 hours of per-user GPU utilization on this PC, including the user names of everyone using the GPUs on your servers. None of this is uploaded to the developer.</p>
+        <h3>Connections you choose</h3>
+        <p>NVBeacon runs the Windows OpenSSH client to connect to the servers you configure. A saved password is handed to that client on your PC and travels only inside the encrypted SSH connection. Those servers can see your connection’s network address, login and commands, and may keep logs under their operators’ policies. Custom commands run on that server with your SSH account’s permissions. Links in the app open in your web browser.</p>
+        <p>The app’s windows are drawn with Microsoft Edge WebView2, which Microsoft maintains and updates. Microsoft may collect diagnostic data from it according to your Windows privacy settings.</p>
+        <h3>Files and diagnostics you share</h3>
+        <p>Exported server files contain connection settings, key file paths and custom commands, but exclude passwords, private-key contents and watches. Inspect a file before sharing it. Diagnostic information is generated on your PC and shared only when you copy it; it omits host names, usernames, addresses, key paths, custom commands, process details and raw errors.</p>
+        <h3>No advertising or developer analytics</h3>
+        <p>The app contains no advertising, tracking or developer-operated analytics service, and does not check for updates itself. We do not receive your server profiles, credentials or monitoring readings automatically, and do not sell them. Microsoft may provide crash or usage information about the Microsoft Store version according to your Windows settings.</p>
+        <h3>Deleting your data</h3>
+        <p>Delete a server inside NVBeacon to remove its settings and its saved password. Settings › Advanced can also clear all settings, saved passwords and watches. Uninstalling the Microsoft Store version removes its package folder; clear saved passwords in the app first, or remove the entries starting with NVBeacon-Store/ssh-password/ in Credential Manager. The GitHub installer’s uninstaller asks whether to delete settings, GPU History and saved passwords. Nothing on your servers is deleted.</p>
       </section>
       <section id="korean" lang="ko" aria-labelledby="privacy-ko">
         <h2 id="privacy-ko">iPhone 및 iPad용 NVBeacon 개인정보처리방침</h2>
@@ -73,6 +89,22 @@
         <p><a href="mailto:jaein4722@gmail.com">jaein4722@gmail.com</a>으로 문의하면 관리자가 답변을 위해 이메일 주소, 메시지와 사용자가 첨부한 파일을 받습니다. 이는 사용자가 선택한 지원 문의이며 앱의 자동 수집이 아닙니다. 메일함은 Gmail을 사용하며 <a href="https://policies.google.com/privacy">Google 개인정보처리방침</a>이 적용됩니다. 같은 주소로 문의 내역에 관해 질문하거나 삭제를 요청할 수 있습니다.</p>
         <h3>웹사이트와 문의</h3>
         <p>이 페이지는 GitHub Pages로 제공하며 별도의 분석·광고 스크립트를 추가하지 않았습니다. 웹 요청에는 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 개인정보처리방침</a>이 적용됩니다. 문의는 <a href="./support.html">지원 페이지</a> 또는 <a href="https://github.com/jaein4722/NVBeacon/issues">이슈 게시판</a>을 이용하세요. 인증정보나 비공개 서버 정보는 게시하지 마세요. 방침이 바뀌면 이 페이지와 수정일을 갱신합니다.</p>
+
+        <h2 id="privacy-windows-ko">Windows용 NVBeacon 개인정보처리방침</h2>
+        <p class="document-meta">최종 수정: 2026년 12월 15일</p>
+        <p>이 부분은 Microsoft Store 또는 GitHub 설치 프로그램으로 설치한 Windows 앱에 적용됩니다. 앱은 사용자가 지정한 SSH 서버에 직접 연결하며 NVBeacon 계정은 필요하지 않습니다. 지원 문의와 웹사이트는 위 내용과 같습니다.</p>
+        <h3>PC에 저장되는 정보</h3>
+        <p>서버 이름·주소·포트·사용자 이름, SSH 키 파일 경로, 조회 명령, 감시 항목과 앱 환경설정은 Windows 사용자 프로필의 파일에 저장합니다. Microsoft Store 버전은 앱 전용 패키지 폴더에, GitHub 버전은 AppData 아래에 둡니다. 저장한 비밀번호는 Windows 계정의 자격 증명 관리자에 보관합니다. 신뢰한 호스트 키는 Windows OpenSSH 클라이언트가 사용자의 known_hosts 파일에 저장합니다.</p>
+        <p>GPU·호스트 측정값과 프로세스 정보는 표시를 위해 메모리에 보관합니다. GPU 기록을 켜면 서버 GPU를 쓰는 모든 사용자의 이름을 포함한 사용자별 GPU 사용률 24시간치를 이 PC에 보관합니다. 이 정보는 개발자에게 업로드하지 않습니다.</p>
+        <h3>사용자가 선택한 연결</h3>
+        <p>NVBeacon은 Windows OpenSSH 클라이언트로 사용자가 설정한 서버에 연결합니다. 저장된 비밀번호는 PC 안에서 이 클라이언트에 전달되어 암호화된 SSH 연결 안에서만 전송됩니다. 해당 서버는 접속 네트워크 주소, 로그인과 명령을 확인할 수 있으며 운영자의 정책에 따라 로그를 보관할 수 있습니다. 사용자 지정 명령은 해당 서버에서 SSH 계정의 권한으로 실행됩니다. 앱 안의 링크는 웹 브라우저에서 열립니다.</p>
+        <p>앱 창은 Microsoft가 관리하고 업데이트하는 Microsoft Edge WebView2로 그립니다. Microsoft는 Windows 개인정보 설정에 따라 진단 데이터를 수집할 수 있습니다.</p>
+        <h3>내보내기와 진단 공유</h3>
+        <p>내보낸 서버 파일에는 접속 설정, 키 파일 경로와 사용자 지정 명령이 들어가며 비밀번호·개인 키 내용·감시 항목은 제외합니다. 공유 전에 파일 내용을 확인하세요. 진단 정보는 PC에서 생성하고 사용자가 복사할 때만 전달합니다. 호스트 이름·사용자 이름·주소·키 경로·사용자 지정 명령·프로세스 정보·원본 오류는 제외합니다.</p>
+        <h3>광고·추적·개발자 분석</h3>
+        <p>앱에는 광고, 추적 또는 개발자가 운영하는 사용 분석 서비스가 없고, 앱이 직접 업데이트를 확인하지도 않습니다. 서버 설정·인증정보·측정값을 개발자가 자동 수집하거나 판매하지 않습니다. Microsoft는 Windows 설정에 따라 Microsoft Store 버전의 충돌·사용 정보를 제공할 수 있습니다.</p>
+        <h3>정보 삭제</h3>
+        <p>앱에서 서버를 삭제하면 해당 서버의 설정과 저장된 비밀번호가 삭제됩니다. 설정 › 고급에서 모든 설정, 저장된 비밀번호와 감시 항목을 한 번에 지울 수도 있습니다. Microsoft Store 버전을 제거하면 패키지 폴더가 삭제됩니다. 저장된 비밀번호는 제거 전에 앱에서 지우거나 자격 증명 관리자에서 NVBeacon-Store/ssh-password/로 시작하는 항목을 지우세요. GitHub 설치 프로그램의 제거 도구는 설정, GPU 기록과 저장된 비밀번호를 함께 삭제할지 묻습니다. 서버의 정보는 삭제하지 않습니다.</p>
       </section>
     </main>
   </div>

@@ -70,3 +70,11 @@ private func snapshot(at seconds: TimeInterval, utilization: Int) -> GPUSnapshot
     #expect(data.maximumY == 100)
     #expect(GPUHistoryPlot.rollupMinutes(hours: 24) == 12)
 }
+
+@Test func unreportedUtilizationIsNotChartedAsZero() throws {
+    let unknown = GPUSnapshot(takenAt: Date(timeIntervalSince1970: 60),
+                              gpus: try MetricsParser.parse("0, Fixture, GPU-0, [N/A], 0, 1000, 40"))
+    #expect(GPUHistorySample.accumulating(unknown, users: nil, into: []).isEmpty)
+    let pending = GPUHistorySample.accumulating(snapshot(at: 70, utilization: 40), users: nil, into: [])
+    #expect(GPUHistorySample.accumulating(unknown, users: nil, into: pending) == pending)
+}

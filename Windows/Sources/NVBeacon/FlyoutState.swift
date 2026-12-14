@@ -70,10 +70,11 @@ struct FlyoutState: Encodable {
     struct GPU: Encodable {
         let index: Int
         let name: String
-        let utilization: Int
-        let memoryPercent: Int
-        let memoryUsedMB: Int
-        let memoryTotalMB: Int
+        // nil when nvidia-smi did not report the value; the flyout shows "—".
+        let utilization: Int?
+        let memoryPercent: Int?
+        let memoryUsedMB: Int?
+        let memoryTotalMB: Int?
         let temperature: String
         let processes: [Process]
         let hasMine: Bool
@@ -120,8 +121,9 @@ struct FlyoutState: Encodable {
         pollableServerCount = active.count
         staleAfterMs = Double(settings.pollIntervalSeconds * 2 + 15) * 1000
         let allGPUs = active.flatMap { $0.snapshot?.gpus ?? [] }
+        let measured = allGPUs.filter(\.isUtilizationKnown)
         fleet = Fleet(
-            averageUtilization: allGPUs.isEmpty ? 0 : Int((Double(allGPUs.reduce(0) { $0 + $1.utilization }) / Double(allGPUs.count)).rounded()),
+            averageUtilization: measured.isEmpty ? 0 : Int((Double(measured.reduce(0) { $0 + $1.utilization }) / Double(measured.count)).rounded()),
             busyCount: allGPUs.filter(settings.isBusy).count,
             gpuCount: allGPUs.count,
             processCount: allGPUs.reduce(0) { $0 + $1.processes.count },
@@ -158,9 +160,10 @@ struct FlyoutState: Encodable {
             host: snapshot.map { host(snapshot: $0, state: state) },
             gpus: gpus.map { gpu in
                 let mine = { (process: GPUProcessReading) in settings.highlightsMyProcesses && state.isCurrentUserProcess(process) }
-                return GPU(index: gpu.index, name: gpu.name, utilization: gpu.utilization,
-                    memoryPercent: gpu.memoryUsagePercent, memoryUsedMB: gpu.memoryUsedMB,
-                    memoryTotalMB: gpu.memoryTotalMB, temperature: gpu.temperatureSummary,
+                let memory = gpu.isMemoryKnown
+                return GPU(index: gpu.index, name: gpu.name, utilization: gpu.isUtilizationKnown ? gpu.utilization : nil,
+                    memoryPercent: memory ? gpu.memoryUsagePercent : nil, memoryUsedMB: memory ? gpu.memoryUsedMB : nil,
+                    memoryTotalMB: memory ? gpu.memoryTotalMB : nil, temperature: gpu.temperatureSummary,
                     processes: gpu.processes.map { process in
                         Process(pid: process.pid, user: process.userSummary == "--" ? (process.userID.map { "uid \($0)" } ?? "--") : process.userSummary,
                                 name: process.displayProcessName, memoryText: process.memorySummary,

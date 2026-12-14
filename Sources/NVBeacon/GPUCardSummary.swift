@@ -39,7 +39,7 @@ struct GPUCardSummary: View {
                 : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))
 #endif
             layout {
-                ThinMetricBar(title: utilizationLabel, valueText: "\(gpu.utilization)%", ratio: gpu.utilizationRatio,
+                ThinMetricBar(title: utilizationLabel, valueText: gpu.utilizationText, ratio: gpu.utilizationRatio,
                               tint: Color(red: 0.93, green: 0.45, blue: 0.15))
                 ThinMetricBar(title: memoryLabel, valueText: memoryValue,
                               ratio: gpu.memoryUsageRatio, tint: Color(red: 0.12, green: 0.54, blue: 0.94))
@@ -66,6 +66,7 @@ struct GPUCardSummary: View {
     }
 
     private var memoryValue: String {
+        guard gpu.isMemoryKnown else { return "—" }
 #if os(iOS)
         let total = GPUCapacityText.format(gpu.memoryTotalMB)
         let used = GPUCapacityText.format(gpu.memoryUsedMB)
@@ -116,7 +117,7 @@ struct GPUCardSummary: View {
             .accessibilityLabel(Text("\(gpu.processes.count) processes"))
 #else
             let processCount = language.text("%@p", gpu.processes.count)
-            Text(verbatim: "\(gpu.temperatureSummary) · \(processCount) · \(gpu.utilization)%")
+            Text(verbatim: "\(gpu.temperatureSummary) · \(processCount) · \(gpu.utilizationText)")
                 .font(.caption.weight(.semibold)).monospacedDigit()
 #endif
             if mine {
