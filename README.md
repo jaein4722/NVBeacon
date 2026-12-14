@@ -50,7 +50,7 @@ On each server you only need SSH access and `nvidia-smi`.
 
 **GPUs at a glance**
 - Utilization, memory, temperature and process count for every GPU, across as many servers as you add.
-- Busy detection by processes, memory or utilization. Your own jobs and GPUs are highlighted.
+- Busy detection by processes, memory or utilization. Your own jobs and GPUs are highlighted, as the SSH login user or another username set per server.
 
 **Processes**
 - Every GPU process with its user, PID, GPU memory and command line.
@@ -82,6 +82,8 @@ On each server you only need SSH access and `nvidia-smi`.
 | Where it lives | Menu bar summary (text or icon) and a popover, or a window you can keep on top | Overview of all servers; split view on wider screens |
 | Refresh | Every 1–300 seconds (default 10), in the background | Every 5–300 seconds while the app is open |
 | Job alerts | Notifications when a watched process exits or a starred GPU stays idle | — |
+| Connection alerts | Optional notifications when a server stays unreachable and when it comes back | — |
+| Keyboard shortcut | Optional shortcut that opens or closes NVBeacon from any app | — |
 | GPU history | Optional, per user, up to 24 hours | — |
 | Adding servers | Manually or from `~/.ssh/config` | Manually, from a backup, or from your Mac |
 | Host keys | Your OpenSSH `known_hosts` | Fingerprint review before the first login |

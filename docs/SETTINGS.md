@@ -6,10 +6,10 @@ NVBeacon has three clients: macOS, iPhone and iPad, and Windows (in the works). 
 
 | Tab | Contents |
 | --- | --- |
-| General | Launch at login, updates (macOS), language, Dock icon (macOS) |
-| Servers | Server list and order, adding servers, the selected server's connection, authentication, password, SSH connection reuse, query commands and connection test |
+| General | Launch at login, updates (macOS), language, Dock icon (macOS), shortcut to show NVBeacon |
+| Servers | Server list and order, adding servers, the selected server's connection, authentication, password, username for my processes, SSH connection reuse, query commands and connection test |
 | Monitoring | Refresh interval, busy GPU detection, highlighting your own processes, host information, GPU history |
-| Notifications | Permission, GPU idle alert thresholds, active watches, recent history |
+| Notifications | Permission, GPU idle alert thresholds, server connection alerts, active watches, recent history |
 | Display | Menu bar text (macOS) or tray icon (Windows), display mode (popover or window), keep window on top, theme, popover width and height, closing on outside click |
 | Advanced | Server backup, import and transfer, diagnostic information, reloading and clearing saved settings |
 | About | App identity, version and build, links, open source licenses (Windows), runtime snapshot |
@@ -46,7 +46,8 @@ Monitoring, GPUs and Processes, and Host Information hold what the desktop Monit
 
 - The server list is the main screen. Per-server settings (connection, authentication, reuse, commands, host key trust) and connection tips live only in the server editor, as in the desktop Servers tab. The server list's toolbar menu also offers the Advanced transfer, import and export actions.
 - Platform notes, such as monitoring pausing in the background, go in a section footer rather than in a text row.
-- Desktop-only settings (launch at login, Dock icon, display mode, popover size, alert thresholds) are omitted, not shown disabled.
+- Desktop-only settings (launch at login, Dock icon, display mode, popover size, alert thresholds, server connection alerts, the shortcut to show NVBeacon) are omitted, not shown disabled.
+- Username for my processes is not on iOS yet; iOS highlights the login user's processes. Backups keep the setting, so a desktop import restores it.
 
 ## Rules
 
@@ -84,6 +85,11 @@ Monitoring, GPUs and Processes, and Host Information hold what the desktop Monit
 | Process or GPU alert subscription | watch | 감시 |
 | Notification | notification, alert | 알림 |
 | Process owner check | owner check | 소유자 확인 |
+| User whose processes are highlighted | username for my processes | 내 프로세스 사용자 이름 |
+| Server stopped answering refreshes | disconnected | 연결 끊김 |
+| Server answers again | reconnected | 다시 연결됨 |
+| System-wide key combination | shortcut | 단축키 |
+| Shift, Control, Option or Alt, Command | modifier key | 보조 키 |
 | macOS Keychain | Keychain | 키체인 |
 | SSH identity file | key file | 키 파일 |
 | Popover / window | popover / window | 팝오버 / 창 |

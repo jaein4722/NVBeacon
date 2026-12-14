@@ -45,7 +45,7 @@ private struct ServerRefreshContext: Sendable {
 
 private enum ServerRefreshResult: Sendable {
     case success(serverID: String, reading: ServerReading, detectedSSHUserID: Int?, userUtilization: [Int: [String: Double]]?)
-    case failure(serverID: String, message: String)
+    case failure(serverID: String, message: String, outcome: PollOutcome)
     case cancelled(serverID: String)
 }
 
@@ -69,6 +69,11 @@ final class NVBeaconStore: ObservableObject {
     /// Completed minutes only, so observers update at most once a minute per server.
     @Published private(set) var gpuHistory = [String: [GPUHistorySample]]()
     @Published private(set) var gpuHistoryErrors = [String: String]()
+    /// The saved global shortcut could not be registered (another app holds it).
+    @Published private(set) var globalShortcutUnavailable = false
+    /// Settings is recording a new shortcut: the current one is released meanwhile,
+    /// so pressing it again reaches the recorder.
+    @Published var isRecordingGlobalShortcut = false
     private let historyArchive = GPUHistoryArchive()
     private var lastUserUtilizationSampleAt = [String: Date]()
 
@@ -92,6 +97,8 @@ final class NVBeaconStore: ObservableObject {
     private var networkSamples = [String: NetworkSample]()
     private var cpuSamples = [String: HostCPUSample]()
     private var passwordAuthWarningAcknowledgedThisSession = false
+    /// Server connection alerts, fed by every refresh result.
+    private var connectionAlerts = ConnectionAlertTracker()
 
     private var language: AppInterfaceLanguage {
         settings.resolvedLanguage
@@ -119,6 +126,7 @@ final class NVBeaconStore: ObservableObject {
         self.userDefaults = userDefaults
         self.passwordStore = passwordStore
         self.settings = settings
+        self.connectionAlerts = ConnectionAlertTracker(alertDelay: TimeInterval(settings.connectionAlertDelayMinutes * 60))
         self.serverStates = initialServerStates
         self.detectedSSHUsername = initialServerStates.first?.detectedSSHUsername
         self.passwordSessionState = initialServerStates.first?.passwordSessionState ?? .notRequired
@@ -316,9 +324,11 @@ final class NVBeaconStore: ObservableObject {
 
         let previousServerStates = Dictionary(uniqueKeysWithValues: serverStates.map { ($0.id, $0) })
         let previousServerIDs = Set(serverStates.map(\.id))
+        let previousSettings = settings
 
         settings = normalized
         noticeMessage = nil
+        updateConnectionAlerts(from: previousSettings)
         if serversChanged {
             reconcileServerStates(previousServerStates: previousServerStates, resetsRefreshState: needsPollingRestart)
         }
@@ -599,7 +609,96 @@ final class NVBeaconStore: ObservableObject {
         for id in idleWatchTrackingStates.keys {
             idleWatchTrackingStates[id]?.idleSince = nil
         }
+        connectionAlerts.systemWoke()
         restartPollingAndRefresh(resetErrorState: false)
+    }
+
+    func handleDisplayWake() {
+        restartPollingAndRefresh(resetErrorState: false)
+    }
+
+    func reportGlobalShortcutRegistration(succeeded: Bool) {
+        if globalShortcutUnavailable == succeeded { globalShortcutUnavailable = !succeeded }
+    }
+
+    // MARK: Server connection alerts
+
+    /// Whether a failed refresh means the server could not be reached.
+    nonisolated static func pollOutcome(for error: any Error) -> PollOutcome {
+        switch error as? SSHMetricsFetcher.FetchError {
+        case .commandTimedOut?:
+            return .unreachable
+        case .commandFailed(let status, let message)?:
+            return PollOutcome.failure(exitStatus: status, message: message)
+        default:
+            if let error = error as? ProcessCommandRunner.RunError, error == .timedOut { return .unreachable }
+            return .failedOtherwise
+        }
+    }
+
+    private func recordConnection(_ outcome: PollOutcome, serverID: String) {
+        guard settings.alertsServerConnection,
+              connectionAlerts.record(outcome, serverID: serverID) else { return }
+        // Changes that follow within the window go out in the same notification.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ConnectionAlertTracker.batchWindow))
+            await self?.deliverConnectionAlerts()
+        }
+    }
+
+    private func updateConnectionAlerts(from previous: AppSettings) {
+        let delay = TimeInterval(settings.connectionAlertDelayMinutes * 60)
+        guard settings.alertsServerConnection else {
+            connectionAlerts = ConnectionAlertTracker(alertDelay: delay)
+            return
+        }
+        connectionAlerts.alertDelay = delay
+        if !previous.alertsServerConnection {
+            Task { await requestNotificationPermissionForConnectionAlerts() }
+        }
+        // Removed, disabled or reconnected-elsewhere servers start over.
+        let unchanged = settings.pollableServers.filter { server in
+            previous.pollableServers.contains { $0.id == server.id && $0.connectionFingerprint == server.connectionFingerprint }
+        }
+        connectionAlerts.keepOnly(serverIDs: Set(unchanged.map(\.id)))
+    }
+
+    private func requestNotificationPermissionForConnectionAlerts() async {
+        guard await notificationManager.requestAuthorizationIfNeeded() else { return }
+        notificationPermissionState = await notificationManager.authorizationStatus()
+    }
+
+    private func deliverConnectionAlerts() async {
+        // Servers that are actually being tried: not waiting for a password.
+        let monitored = Set(serverStates.filter { state in
+            state.server.isPollable
+                && !(state.server.sshAuthenticationMode == .passwordBased && currentSessionPassword(for: state.id).isEmpty)
+        }.map(\.id))
+        guard settings.alertsServerConnection,
+              let batch = connectionAlerts.takeBatch(monitoredServerIDs: monitored) else { return }
+        let names = Dictionary(serverStates.map { ($0.id, $0.server.displayName) }, uniquingKeysWith: { first, _ in first })
+        func name(_ id: String) -> String { names[id] ?? id }
+        let errors = Dictionary(serverStates.compactMap { state in state.lastErrorMessage.map { (state.id, $0) } },
+                                uniquingKeysWith: { first, _ in first })
+
+        let translations = AppInterfaceLanguage.translations
+        var sent = 0
+        for message in ConnectionAlertText.messages(for: batch, names: names, errors: errors,
+                                                    translations: translations, language: language.code) {
+            if await notificationManager.sendConnectionNotification(title: message.title, body: message.body) { sent += 1 }
+        }
+
+        for id in batch.disconnected {
+            appendNotificationHistory(NotificationHistoryEntry(kind: .serverDisconnected, connectionLabel: name(id), detail: errors[id]))
+        }
+        for back in batch.reconnected {
+            appendNotificationHistory(NotificationHistoryEntry(
+                kind: .serverReconnected, connectionLabel: name(back.serverID),
+                detail: ConnectionAlertText.reconnectDetail(downtime: back.downtime, translations: translations, language: language.code)))
+        }
+        if sent == 0 {
+            noticeMessage = t("A server connection changed, but sending the macOS notification failed.")
+        }
     }
 
     func loadProcessDetails(for gpuID: Int) {
@@ -891,7 +990,8 @@ final class NVBeaconStore: ObservableObject {
                     } catch is CancellationError {
                         return .cancelled(serverID: context.serverID)
                     } catch {
-                        return .failure(serverID: context.serverID, message: error.localizedDescription)
+                        return .failure(serverID: context.serverID, message: error.localizedDescription,
+                                        outcome: NVBeaconStore.pollOutcome(for: error))
                     }
                 }
             }
@@ -914,6 +1014,7 @@ final class NVBeaconStore: ObservableObject {
                         state.detectedSSHUserID = settings.highlightsMyProcesses ? detectedSSHUserID : nil
                         state.lastErrorMessage = nil
                     }
+                    recordConnection(.reachable, serverID: serverID)
 
                     if let server = server(for: serverID) {
                         if settings.recordsGPUHistory {
@@ -930,11 +1031,12 @@ final class NVBeaconStore: ObservableObject {
                     if generation == pollingGeneration {
                         updateServerState(serverID) { $0.isRefreshing = false }
                     }
-                case .failure(let serverID, let message):
+                case .failure(let serverID, let message, let outcome):
                     updateServerState(serverID) { state in
                         state.lastErrorMessage = message
                         state.isRefreshing = false
                     }
+                    recordConnection(outcome, serverID: serverID)
                 case .cancelled(let serverID):
                     updateServerState(serverID) { state in
                         state.isRefreshing = false
@@ -1461,7 +1563,10 @@ final class NVBeaconStore: ObservableObject {
                 networkSamples.removeValue(forKey: server.id)
             }
             state.update(to: server)
-            state.detectedSSHUsername = Self.detectedSSHUsername(for: server)
+            let username = Self.detectedSSHUsername(for: server)
+            // A different owner needs its own `id -u` lookup on the next refresh.
+            if username != state.detectedSSHUsername { state.detectedSSHUserID = nil }
+            state.detectedSSHUsername = username
             state.passwordSessionState = synchronizedPasswordSessionState(for: server)
 
             if connectionChanged {

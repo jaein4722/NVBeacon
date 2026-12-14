@@ -112,6 +112,7 @@ struct StatusMenuView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
                     .help(t("Open GPU history"))
+                    .accessibilityLabel(t("GPU History"))
                 }
 
                 if store.settings.isConfigured {
@@ -124,6 +125,7 @@ struct StatusMenuView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
                     .help(t("Refresh now and restart polling if needed"))
+                    .accessibilityLabel(t("Refresh"))
                 }
 
                 displayModeButtons
@@ -321,6 +323,8 @@ struct StatusMenuView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .help(error)
+                            .accessibilityLabel(t("Last refresh failed"))
+                            .accessibilityValue(error)
                     }
                 }
 
@@ -334,6 +338,7 @@ struct StatusMenuView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
                     .help(t("Refresh this server now"))
+                    .accessibilityLabel(t("Refresh %@", state.server.displayName))
                 }
             }
 
@@ -506,6 +511,9 @@ private struct GPUListRow: View {
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
                 .help(isWatchingIdle ? t("Disable GPU idle alert") : t("Enable GPU idle alert"))
+                // A toggle keeps one name; its state is read as selected.
+                .accessibilityLabel(t("GPU idle alert"))
+                .accessibilityAddTraits(isWatchingIdle ? .isSelected : [])
 
                 Button(action: toggleExpansion) {
                     GPUCardSummary(gpu: gpu, mine: hasCurrentUserProcess, badge: Text(t("Mine")),
@@ -513,6 +521,7 @@ private struct GPUListRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(isExpanded ? t("Expanded") : t("Collapsed"))
             }
 
             if isWatchingIdle {

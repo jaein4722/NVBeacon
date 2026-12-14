@@ -15,12 +15,15 @@ public struct ServerSettings: Codable, Equatable, Identifiable, Sendable {
     public var remoteCommand: String
     public var hostCommand: String
     public var isEnabled: Bool
+    /// Whose processes are highlighted; empty uses the SSH login user.
+    public var processOwner: String
 
     public init(id: String = UUID().uuidString, name: String = "", sshTarget: String = "", sshPort: String = "",
                 sshIdentityFilePath: String = "", sshAuthenticationMode: SSHAuthenticationMode = .keyBased,
                 sshConnectionReuseMode: SSHConnectionReuseMode = .reuseWhenPossible,
                 remoteCommand: String = RemoteMetricCommands.defaultGPUCommand,
-                hostCommand: String = RemoteMetricCommands.defaultHostCommand, isEnabled: Bool = true) {
+                hostCommand: String = RemoteMetricCommands.defaultHostCommand, isEnabled: Bool = true,
+                processOwner: String = "") {
         self.id = id
         self.name = name
         self.sshTarget = sshTarget
@@ -31,11 +34,12 @@ public struct ServerSettings: Codable, Equatable, Identifiable, Sendable {
         self.remoteCommand = remoteCommand
         self.hostCommand = hostCommand
         self.isEnabled = isEnabled
+        self.processOwner = processOwner
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, sshTarget, sshPort, sshIdentityFilePath, sshAuthenticationMode, sshConnectionReuseMode
-        case remoteCommand, hostCommand, isEnabled
+        case remoteCommand, hostCommand, isEnabled, processOwner
     }
 
     /// Missing fields take their defaults, so settings saved by older builds still load.
@@ -52,6 +56,7 @@ public struct ServerSettings: Codable, Equatable, Identifiable, Sendable {
         remoteCommand = try container.decodeIfPresent(String.self, forKey: .remoteCommand) ?? defaults.remoteCommand
         hostCommand = try container.decodeIfPresent(String.self, forKey: .hostCommand) ?? defaults.hostCommand
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        processOwner = try container.decodeIfPresent(String.self, forKey: .processOwner) ?? ""
     }
 
     public var displayName: String {
@@ -130,6 +135,12 @@ public struct WindowsSettings: Codable, Equatable, Sendable {
     public var recordsGPUHistory = false
     public var idleNotificationSeconds = 300
     public var idleMemoryThresholdMB = 50
+    /// Server connection alerts: off by default, so a laptop that leaves the network
+    /// or VPN is not alerted every time.
+    public var alertsServerConnection = false
+    public var connectionAlertDelayMinutes = ConnectionAlertTracker.defaultAlertDelayMinutes
+    /// Opens or closes NVBeacon from any app; none by default. `keyCode` is a virtual-key code.
+    public var globalShortcut: GlobalShortcut?
     public var popoverHeightMode = PopoverHeightMode.automatic
     public var popoverHeight = 600
     public var displayMode = DisplayMode.popover
@@ -163,6 +174,10 @@ public struct WindowsSettings: Codable, Equatable, Sendable {
         recordsGPUHistory = try container.decodeIfPresent(Bool.self, forKey: .recordsGPUHistory) ?? defaults.recordsGPUHistory
         idleNotificationSeconds = try container.decodeIfPresent(Int.self, forKey: .idleNotificationSeconds) ?? defaults.idleNotificationSeconds
         idleMemoryThresholdMB = try container.decodeIfPresent(Int.self, forKey: .idleMemoryThresholdMB) ?? defaults.idleMemoryThresholdMB
+        alertsServerConnection = try container.decodeIfPresent(Bool.self, forKey: .alertsServerConnection) ?? defaults.alertsServerConnection
+        connectionAlertDelayMinutes = try container.decodeIfPresent(Int.self, forKey: .connectionAlertDelayMinutes) ?? defaults.connectionAlertDelayMinutes
+        // An unreadable shortcut is dropped rather than failing all settings.
+        globalShortcut = (try? container.decodeIfPresent(GlobalShortcut.self, forKey: .globalShortcut)) ?? nil
         popoverHeightMode = try container.decodeIfPresent(PopoverHeightMode.self, forKey: .popoverHeightMode) ?? defaults.popoverHeightMode
         popoverHeight = try container.decodeIfPresent(Int.self, forKey: .popoverHeight) ?? defaults.popoverHeight
         displayMode = try container.decodeIfPresent(DisplayMode.self, forKey: .displayMode) ?? defaults.displayMode
@@ -182,6 +197,11 @@ public struct WindowsSettings: Codable, Equatable, Sendable {
         copy.popoverHeight = min(max(popoverHeight, Self.popoverHeightRange.lowerBound), Self.popoverHeightRange.upperBound)
         copy.idleNotificationSeconds = min(max(idleNotificationSeconds, 1), 3_600)
         copy.idleMemoryThresholdMB = min(max(idleMemoryThresholdMB, 0), 10_240)
+        let delays = ConnectionAlertTracker.alertDelayMinutesRange
+        copy.connectionAlertDelayMinutes = min(max(connectionAlertDelayMinutes, delays.lowerBound), delays.upperBound)
+        if let shortcut = globalShortcut, GlobalShortcut.problem(with: shortcut.modifiers, windows: true) != nil {
+            copy.globalShortcut = nil
+        }
         var seen = Set<String>()
         copy.servers = servers.filter { seen.insert($0.id).inserted }
         return copy
@@ -208,7 +228,7 @@ public struct WindowsSettings: Codable, Equatable, Sendable {
                                        sshConnectionReuseMode: server.sshConnectionReuseMode,
                                        remoteCommand: server.remoteCommand,
                                        memoryCommand: RemoteMetricCommands.defaultMemoryCommand,
-                                       hostCommand: server.hostCommand)
+                                       hostCommand: server.hostCommand, processOwner: server.processOwner)
         })
     }
 
@@ -219,7 +239,8 @@ public struct WindowsSettings: Codable, Equatable, Sendable {
                            sshIdentityFilePath: entry.sshIdentityFilePath,
                            sshAuthenticationMode: entry.sshAuthenticationMode,
                            sshConnectionReuseMode: entry.sshConnectionReuseMode,
-                           remoteCommand: entry.remoteCommand, hostCommand: entry.hostCommand, isEnabled: false)
+                           remoteCommand: entry.remoteCommand, hostCommand: entry.hostCommand, isEnabled: false,
+                           processOwner: entry.processOwner)
         }
     }
 }

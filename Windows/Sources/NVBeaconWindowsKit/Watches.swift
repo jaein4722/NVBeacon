@@ -93,6 +93,7 @@ public enum NotificationHistoryKind: String, Codable, Equatable, Sendable {
     case permissionEnabled, permissionDenied
     case watchAdded, watchRemoved, idleWatchAdded, idleWatchRemoved
     case testNotificationScheduled, exitNotificationScheduled, idleNotificationScheduled
+    case serverDisconnected, serverReconnected
 }
 
 public struct NotificationHistoryEntry: Codable, Identifiable, Equatable, Sendable {
@@ -174,6 +175,23 @@ public final class WatchStore: @unchecked Sendable {
         public var idleWatches: [GPUIdleWatch] = []
         public var history: [NotificationHistoryEntry] = []
         public init() {}
+
+        private enum CodingKeys: String, CodingKey { case processWatches, idleWatches, history }
+
+        /// A history entry this build cannot read (a kind from a newer build) is
+        /// skipped, so it can never cost the watches saved next to it.
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            processWatches = try values.decodeIfPresent([ProcessExitWatch].self, forKey: .processWatches) ?? []
+            idleWatches = try values.decodeIfPresent([GPUIdleWatch].self, forKey: .idleWatches) ?? []
+            history = (try values.decodeIfPresent([Lossy<NotificationHistoryEntry>].self, forKey: .history) ?? [])
+                .compactMap(\.value)
+        }
+    }
+
+    private struct Lossy<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
     }
 
     /// `handled`: an alert was already sent for this idle stretch. `lastSample`: when the GPU was

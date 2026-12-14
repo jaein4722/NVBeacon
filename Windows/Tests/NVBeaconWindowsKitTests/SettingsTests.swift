@@ -132,6 +132,42 @@ import Testing
     #expect(detect("") == nil)
 }
 
+@Test func newAlertAndShortcutSettingsDefaultOffAndRefuseReservedKeys() throws {
+    let empty = try JSONDecoder().decode(WindowsSettings.self, from: Data("{}".utf8))
+    #expect(!empty.alertsServerConnection)
+    #expect(empty.connectionAlertDelayMinutes == 3)
+    #expect(empty.globalShortcut == nil)
+
+    // The page sends modifier bits and a virtual-key code.
+    let json = #"{"globalShortcut": {"keyCode": 71, "modifiers": 5, "key": "G"}, "connectionAlertDelayMinutes": 0}"#
+    let saved = try JSONDecoder().decode(WindowsSettings.self, from: Data(json.utf8)).sanitized()
+    #expect(saved.globalShortcut == GlobalShortcut(keyCode: 71, modifiers: [.control, .shift], key: "G"))
+    #expect(saved.connectionAlertDelayMinutes == 1)
+
+    var altGraph = WindowsSettings()
+    altGraph.globalShortcut = GlobalShortcut(keyCode: 71, modifiers: [.control, .option], key: "G")
+    #expect(altGraph.sanitized().globalShortcut == nil)
+}
+
+@Test func processOwnerOverridesTheLoginUser() throws {
+    let hosts = [SSHConfigHost(alias: "lab", hostName: "10.0.0.5", user: "Alice")]
+    let lab = ServerSettings(sshTarget: "lab", processOwner: " Carol ")
+    #expect(ServerMonitor.detectedSSHUsername(for: lab, sshConfigHosts: hosts, localUsername: "Gamjo") == "carol")
+    let demo = ServerSettings(sshTarget: "demo:a100", processOwner: "bob")
+    #expect(ServerMonitor.detectedSSHUsername(for: demo, sshConfigHosts: [], localUsername: nil) == "bob")
+
+    // Saved settings and backups keep it; older files without it load as empty.
+    let saved = try JSONDecoder().decode(ServerSettings.self, from: JSONEncoder().encode(lab))
+    #expect(saved.processOwner == " Carol ")
+    let old = try JSONDecoder().decode(ServerSettings.self, from: Data(#"{"sshTarget":"lab"}"#.utf8))
+    #expect(old.processOwner == "")
+    var settings = WindowsSettings()
+    settings.servers = [lab]
+    var imported = WindowsSettings()
+    imported.importServers(from: try ServerSettingsBackup.decode(settings.backup().encoded()))
+    #expect(imported.servers.first?.processOwner == "Carol")
+}
+
 @Test func processDetailsMergeIntoTheCurrentListOnly() async throws {
     var settings = WindowsSettings()
     settings.servers = [ServerSettings(sshTarget: "demo:a100")]
