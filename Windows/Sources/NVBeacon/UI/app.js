@@ -278,6 +278,11 @@ function processRow(server, gpu, process) {
   return row;
 }
 
+// null when nvidia-smi did not report utilization.
+function utilizationText(gpu) {
+  return gpu.utilization == null ? "—" : gpu.utilization + "%";
+}
+
 function gpuRow(server, gpu) {
   const key = server.id + ":" + gpu.index;
   const expanded = view.expandedGPUs.has(key);
@@ -285,12 +290,12 @@ function gpuRow(server, gpu) {
     h("span", "headline", "GPU " + gpu.index),
     h("span", "caption secondary truncate gpu-name", gpu.name),
     h("span", "spacer"),
-    h("span", "gpu-stats", gpu.temperature + " · " + gpu.processes.length + "p · " + gpu.utilization + "%"),
+    h("span", "gpu-stats", gpu.temperature + " · " + gpu.processes.length + "p · " + utilizationText(gpu)),
     gpu.hasMine ? mineBadge() : null,
     icon("chevronCircle", "chevron-circle"));
   const bars = h("div", "metrics",
-    metricBar("Util", gpu.utilization + "%", gpu.utilization / 100, "var(--util)"),
-    metricBar("Memory", gpu.memoryPercent + "% · " + gpu.memoryUsedMB + "/" + gpu.memoryTotalMB + "MB",
+    metricBar("Util", utilizationText(gpu), (gpu.utilization ?? 0) / 100, "var(--util)"),
+    metricBar("Memory", gpu.memoryUsedMB == null ? "—" : gpu.memoryPercent + "% · " + gpu.memoryUsedMB + "/" + gpu.memoryTotalMB + "MB",
       gpu.memoryTotalMB ? gpu.memoryUsedMB / gpu.memoryTotalMB : 0, "var(--memory)"));
   const toggle = h("button", "gpu-toggle", head, bars);
   toggle.setAttribute("aria-expanded", String(expanded));

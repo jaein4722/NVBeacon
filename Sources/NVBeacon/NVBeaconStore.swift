@@ -265,7 +265,7 @@ final class NVBeaconStore: ObservableObject {
     }
 
     var fleetAverageUtilization: Int {
-        let allGPUs = serverStates.compactMap(\.snapshot).flatMap(\.gpus)
+        let allGPUs = serverStates.compactMap(\.snapshot).flatMap(\.gpus).filter(\.isUtilizationKnown)
         guard !allGPUs.isEmpty else { return 0 }
         return allGPUs.map(\.utilization).reduce(0, +) / allGPUs.count
     }

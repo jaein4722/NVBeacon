@@ -14,6 +14,31 @@ private let gpuCSV = "0, NVIDIA Fixture, GPU-fixture, 50, 100, 1000, 45"
     #expect(legacy[0].temperatureCelsius == nil)
     let unavailable = try MetricsParser.parse("0, NVIDIA Fixture, GPU-fixture, N/A, N/A, N/A, N/A")
     #expect(unavailable[0].memoryTotalMB == 0)
+    #expect(!unavailable[0].isUtilizationKnown)
+    #expect(!unavailable[0].isMemoryKnown)
+    #expect(current[0].isUtilizationKnown && current[0].isMemoryKnown)
+}
+
+@Test func unreportedValuesNeverMakeAGPULookFree() throws {
+    // Some drivers and MIG setups print "[N/A]" for utilization or memory.
+    let gpus = try MetricsParser.parse("""
+    0, NVIDIA Fixture, GPU-a, [N/A], 0, 1000, 40
+    1, NVIDIA Fixture, GPU-b, 0, [N/A], 1000, 40
+    2, NVIDIA Fixture, GPU-c, 40, 0, 1000, 40
+    """)
+    #expect(!gpus[0].isUtilizationKnown && gpus[0].isMemoryKnown)
+    #expect(gpus[1].isUtilizationKnown && !gpus[1].isMemoryKnown)
+    for gpu in gpus.prefix(2) {
+        #expect(!gpu.isIdle(memoryThresholdMB: 100))
+    }
+    #expect(gpus[0].isBusy(mode: .utilizationThreshold, memoryThresholdMB: 100, utilizationThreshold: 10))
+    #expect(!gpus[0].isBusy(mode: .memoryThreshold, memoryThresholdMB: 100, utilizationThreshold: 10))
+    #expect(gpus[1].isBusy(mode: .memoryThreshold, memoryThresholdMB: 100, utilizationThreshold: 10))
+    #expect(gpus[1].isBusy(mode: .activeProcessOrMemoryThreshold, memoryThresholdMB: 100, utilizationThreshold: 10))
+    // The average leaves out the GPU whose utilization is unknown.
+    let snapshot = GPUSnapshot(takenAt: .now, gpus: gpus)
+    #expect(snapshot.averageUtilization == 20)
+    #expect(snapshot.mergingResolvedProcessMetadata(from: snapshot).gpus.map(\.isUtilizationKnown) == [false, true, true])
 }
 
 @Test func memoryParserKeepsInvalidDataOptional() throws {

@@ -37,7 +37,7 @@ private actor BannerTransport: RemoteCommandExecuting {
     #!/bin/sh
     case "$*" in
       *--query-compute-apps*) printf 'GPU-a, 2147483646, python, 512\\nGPU-a, [N/A], [N/A], [N/A]\\n' ;;
-      *) printf '0, Fixture GPU, GPU-a, 30, 600, 1000, 40\\n' ;;
+      *) printf '0, Fixture GPU, GPU-a, 30, 600, 1000, 40\\n1, Fixture GPU, GPU-b, [N/A], [N/A], [N/A], [N/A]\\n' ;;
     esac
     """.write(to: stub, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
@@ -52,6 +52,9 @@ private actor BannerTransport: RemoteCommandExecuting {
         #expect(gpu.processes.map(\.pid) == [2147483646], "\(shell)")
         #expect(gpu.processes.first?.userID == nil)
         #expect(gpu.processes.first?.usedGPUMemoryMB == 512)
+        #expect(gpu.isUtilizationKnown && gpu.isMemoryKnown)
+        let unreported = try #require(snapshot.gpus.last, "\(shell)")
+        #expect(snapshot.gpus.count == 2 && !unreported.isUtilizationKnown && !unreported.isMemoryKnown, "\(shell)")
     }
 }
 
