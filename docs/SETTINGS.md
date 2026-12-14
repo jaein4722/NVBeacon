@@ -28,6 +28,8 @@ Windows has no update or Dock icon settings. Its own settings:
 - Advanced → Saved Settings: Open settings.json.
 - About: a Current Configuration card and Open Source Licenses.
 
+In the Microsoft Store build, General → Startup has no toggle. The package's startup task launches NVBeacon at login, and an Open Startup Settings button leads to Windows Settings › Apps › Startup, where it is turned off. That build keeps its settings in the package's own folder and its saved passwords under their own Credential Manager names, so it shares neither with a copy from the GitHub installer; servers move between the two with export and import.
+
 ## iPhone and iPad
 
 iOS has one Settings screen instead of tabs. Its sections follow the desktop tab order and names, and leave out what does not exist on iOS:

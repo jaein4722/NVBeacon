@@ -5,17 +5,23 @@ Builds a portable NVBeacon for Windows x64 that runs without the Swift toolchain
 With -Installer it also builds the per-user installer
   dist\NVBeacon-<version>-windows-x64-setup.exe  (from packaging\NVBeacon.iss)
 
+With -Msix it also builds the unsigned Microsoft Store package
+  dist\NVBeacon-<version>-windows-x64.msix  (from packaging\AppxManifest.xml.in)
+Partner Center signs it on upload. A pre-release keeps only its numbers (1.0.0-beta.1 is 1.0.0.0).
+
   powershell -ExecutionPolicy Bypass -File Windows\scripts\package.ps1 -Version 1.0.0 -Installer
   powershell -ExecutionPolicy Bypass -File Windows\scripts\package.ps1 -Version 1.0.0-beta.1 -Installer
 
 Needs the Swift toolchain, the Windows SDK (rc.exe) and Visual Studio Build Tools
 (dumpbin.exe), plus Inno Setup 6 for -Installer (winget install JRSoftware.InnoSetup).
+-Msix uses makepri.exe and makeappx.exe from the Windows SDK.
 Fetches the WebView2 SDK with fetch-webview2.ps1 when it is missing.
 #>
 param(
     [Parameter(Mandatory)][string]$Version,
     [switch]$NoZip,
-    [switch]$Installer
+    [switch]$Installer,
+    [switch]$Msix
 )
 $ErrorActionPreference = "Stop"
 # A pre-release adds -alpha.N, -beta.N or -rc.N (shown as is). The numeric file version
@@ -218,4 +224,59 @@ if ($Installer) {
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
     $setup = Join-Path (Split-Path $dist) "$name-setup.exe"
     "Installer: $setup  $([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB  SHA-256 $((Get-FileHash $setup -Algorithm SHA256).Hash)"
+}
+
+# 8. Microsoft Store package: dist\NVBeacon-<version>-windows-x64.msix
+if ($Msix) {
+    $makeappx = Find-Tool "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe"
+    $makepri = Find-Tool "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makepri.exe"
+    $layout = Join-Path $work "msix"
+    if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
+    New-Item -ItemType Directory -Force $layout | Out-Null
+    # The command-line client has no way to start from a package, so it stays out.
+    Get-ChildItem $dist | Where-Object Name -ne "nvbeacon-cli.exe" | Copy-Item -Destination $layout -Recurse
+    $manifest = (Get-Content (Join-Path $windows "packaging\AppxManifest.xml.in") -Raw).Replace("@VERSION@", "$numericVersion.0")
+    [System.IO.File]::WriteAllText((Join-Path $layout "AppxManifest.xml"), $manifest, (New-Object System.Text.UTF8Encoding $false))
+
+    # Logos from icon.png at each scale. The taskbar and Start use the target-size
+    # "unplated" ones, drawn without a tile-colored square behind them.
+    $assets = Join-Path $work "msix-assets"
+    if (Test-Path $assets) { Remove-Item $assets -Recurse -Force }
+    New-Item -ItemType Directory -Force (Join-Path $assets "Assets") | Out-Null
+    $logos = [ordered]@{}
+    foreach ($scale in 100, 125, 150, 200, 400) {
+        $logos["StoreLogo.scale-$scale.png"] = [int](50 * $scale / 100)
+        $logos["Square150x150Logo.scale-$scale.png"] = [int](150 * $scale / 100)
+        $logos["Square44x44Logo.scale-$scale.png"] = [int](44 * $scale / 100)
+    }
+    foreach ($size in 16, 24, 32, 48, 256) {
+        $logos["Square44x44Logo.targetsize-$size.png"] = $size
+        $logos["Square44x44Logo.targetsize-${size}_altform-unplated.png"] = $size
+    }
+    $appIcon = [System.Drawing.Image]::FromFile((Join-Path $repo "icon.png"))
+    try {
+        foreach ($logo in $logos.GetEnumerator()) {
+            $bitmap = New-Object System.Drawing.Bitmap $logo.Value, $logo.Value, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $g = [System.Drawing.Graphics]::FromImage($bitmap)
+            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $g.DrawImage($appIcon, 0, 0, $logo.Value, $logo.Value); $g.Dispose()
+            $bitmap.Save((Join-Path $assets "Assets\$($logo.Key)"), [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose()
+        }
+    } finally { $appIcon.Dispose() }
+    Copy-Item (Join-Path $assets "Assets") $layout -Recurse
+
+    # resources.pri maps Assets\Square44x44Logo.png and the others to the files above.
+    # Indexing only the logos keeps the app's own files out of the resource index.
+    Copy-Item (Join-Path $layout "AppxManifest.xml") $assets
+    $priConfig = Join-Path $work "priconfig.xml"
+    $output = & $makepri createconfig /cf $priConfig /dq "en-US_ko-KR_zh-Hans" /pv 10.0.0 /o 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed:`n$($output | Out-String)" }
+    $output = & $makepri new /pr $assets /cf $priConfig /mn (Join-Path $assets "AppxManifest.xml") /of (Join-Path $layout "resources.pri") /o 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "makepri new failed:`n$($output | Out-String)" }
+
+    $package = Join-Path (Split-Path $dist) "$name.msix"
+    $output = & $makeappx pack /d $layout /p $package /o 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed:`n$($output | Out-String)" }
+    "MSIX: $package  $([math]::Round((Get-Item $package).Length / 1MB, 1)) MB  SHA-256 $((Get-FileHash $package -Algorithm SHA256).Hash)"
 }

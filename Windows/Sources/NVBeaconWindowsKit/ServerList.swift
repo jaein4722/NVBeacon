@@ -52,11 +52,7 @@ public struct LaunchOptions: Equatable, Sendable {
         return options
     }
 
-    public static var serverFile: URL {
-        let appData = ProcessInfo.processInfo.environment["APPDATA"]
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("AppData/Roaming").path
-        return URL(fileURLWithPath: appData).appendingPathComponent("NVBeacon").appendingPathComponent("servers.txt")
-    }
+    public static var serverFile: URL { AppEnvironment.roamingFolder.appendingPathComponent("servers.txt") }
 
     public static func targets(fromServerFile contents: String) -> [String] {
         contents.split(whereSeparator: \.isNewline).compactMap { line in

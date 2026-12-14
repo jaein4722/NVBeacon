@@ -770,6 +770,8 @@ final class TrayApp {
         case "setLaunchAtLogin":
             let error = LaunchAtLogin.setEnabled(message["enabled"] as? Bool ?? false)
             settingsWindow.host.post(["type": "launchAtLogin", "status": LaunchAtLogin.status.rawValue, "error": error ?? NSNull()])
+        case "openStartupSettings":
+            Shell.openStartupSettings()
         case "exportServers":
             exportServers(owner: owner)
         case "importServers":

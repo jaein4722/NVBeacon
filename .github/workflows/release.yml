@@ -4,8 +4,8 @@ on:
   push:
     tags:
       - "v*"
-  # Dry run of the Windows installer build: it uploads the installer as a
-  # workflow artifact and publishes nothing. The macOS job does not run.
+  # Dry run of the Windows build: it uploads the installer and the Store package
+  # as workflow artifacts and publishes nothing. The macOS job does not run.
   workflow_dispatch:
     inputs:
       version:
@@ -314,6 +314,7 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           "installer=NVBeacon-$version-windows-x64-setup.exe" >> $env:GITHUB_OUTPUT
+          "msix=NVBeacon-$version-windows-x64.msix" >> $env:GITHUB_OUTPUT
           "VERSION=$version" >> $env:GITHUB_ENV
 
       # Same toolchain as the "Windows client" job in tests.yml (v0.5.1). It must
@@ -339,10 +340,10 @@ jobs:
           if (-not (Test-Path $iscc)) { throw "Inno Setup 6 was not found at $iscc after installing." }
           "Using $iscc"
 
-      - name: Build installer
+      - name: Build installer and Store package
         shell: pwsh
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File Windows\scripts\package.ps1 -Version $env:VERSION -Installer -NoZip
+          powershell -NoProfile -ExecutionPolicy Bypass -File Windows\scripts\package.ps1 -Version $env:VERSION -Installer -Msix -NoZip
           if ($LASTEXITCODE -ne 0) { throw "package.ps1 failed." }
 
       - name: Check installer
@@ -361,6 +362,15 @@ jobs:
         with:
           name: NVBeacon-${{ steps.version.outputs.version }}-windows-installer
           path: dist/${{ steps.version.outputs.installer }}
+          if-no-files-found: error
+
+      # The Store package is uploaded to Partner Center by hand and never added to
+      # the GitHub release: unsigned, it cannot be installed outside the Store.
+      - name: Upload Store package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NVBeacon-${{ steps.version.outputs.version }}-windows-store-package
+          path: dist/${{ steps.version.outputs.msix }}
           if-no-files-found: error
 
   # Runs after the macOS job, which creates the release, so the installer is

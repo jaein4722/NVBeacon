@@ -226,11 +226,7 @@ public struct WindowsSettings: Codable, Equatable, Sendable {
 
 /// Loads and saves settings, migrating the prototype's servers.txt once.
 public enum SettingsStore {
-    public static var folder: URL {
-        let appData = ProcessInfo.processInfo.environment["APPDATA"]
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("AppData/Roaming").path
-        return URL(fileURLWithPath: appData).appendingPathComponent("NVBeacon")
-    }
+    public static var folder: URL { AppEnvironment.roamingFolder }
 
     public static var fileURL: URL { folder.appendingPathComponent("settings.json") }
 
