@@ -4,6 +4,8 @@ import Foundation
 struct GPUIdleWatchTrackingState: Equatable, Sendable {
     var idleSince: Date?
     var hasHandledCurrentIdleStretch = false
+    /// A notification for this stretch failed and the user was told once; it is retried each poll.
+    var hasReportedFailedAlert = false
     var lastSampleAt: Date?
 
     /// A gap this long between samples (sleep, a stalled server) means the GPU was
@@ -19,6 +21,7 @@ struct GPUIdleWatchTrackingState: Equatable, Sendable {
         guard isIdle else {
             idleSince = nil
             hasHandledCurrentIdleStretch = false
+            hasReportedFailedAlert = false
             return nil
         }
         if let lastSampleAt, date.timeIntervalSince(lastSampleAt) > maximumGap {
@@ -1386,7 +1389,10 @@ final class NVBeaconStore: ObservableObject {
                 idleDurationSeconds: Int(idleDuration.rounded()),
                 memoryUsedMB: gpu.memoryUsedMB
             )
-            trackingState.hasHandledCurrentIdleStretch = true
+            // Only a delivered alert ends the stretch; a failed one is tried again next poll.
+            trackingState.hasHandledCurrentIdleStretch = didSchedule
+            let reportsFailure = !didSchedule && !trackingState.hasReportedFailedAlert
+            if !didSchedule { trackingState.hasReportedFailedAlert = true }
             idleWatchTrackingStates[watch.id] = trackingState
 
             if didSchedule {
@@ -1398,7 +1404,7 @@ final class NVBeaconStore: ObservableObject {
                         detail: t("Idle %@s · %@MB", Int(idleDuration.rounded()), gpu.memoryUsedMB)
                     )
                 )
-            } else {
+            } else if reportsFailure {
                 failedNotificationGPUIndices.append(watch.gpuIndex)
             }
         }

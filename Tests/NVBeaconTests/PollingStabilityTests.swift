@@ -65,9 +65,11 @@ private actor RefreshLog {
 
     // Busy resets the stretch and the alert state.
     state.hasHandledCurrentIdleStretch = true
+    state.hasReportedFailedAlert = true
     #expect(state.record(isIdle: false, at: start.addingTimeInterval(3_640), maximumGap: gap) == nil)
     #expect(state.idleSince == nil)
     #expect(state.hasHandledCurrentIdleStretch == false)
+    #expect(state.hasReportedFailedAlert == false)
 }
 
 @Test func anAlertAlreadySentIsNotRepeatedAfterAGap() {
