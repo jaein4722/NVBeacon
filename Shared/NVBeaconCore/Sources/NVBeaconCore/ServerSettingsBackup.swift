@@ -18,11 +18,15 @@ public struct ServerSettingsBackup: Codable, Equatable, Sendable {
         public let remoteCommand: String
         public let memoryCommand: String
         public let hostCommand: String
+        /// The user whose processes are highlighted; empty means the SSH login user.
+        /// Optional in the file, so older backups and older readers still work.
+        public let processOwner: String
 
         public init(name: String, sshTarget: String, sshPort: String,
                     sshIdentityFilePath: String, sshAuthenticationMode: SSHAuthenticationMode,
                     sshConnectionReuseMode: SSHConnectionReuseMode,
-                    remoteCommand: String, memoryCommand: String, hostCommand: String? = nil) {
+                    remoteCommand: String, memoryCommand: String, hostCommand: String? = nil,
+                    processOwner: String = "") {
             self.name = name
             self.sshTarget = sshTarget
             self.sshPort = sshPort
@@ -32,11 +36,27 @@ public struct ServerSettingsBackup: Codable, Equatable, Sendable {
             self.remoteCommand = remoteCommand
             self.memoryCommand = memoryCommand
             self.hostCommand = RemoteMetricCommands.resolveHostCommand(hostCommand, legacyMemoryCommand: memoryCommand)
+            self.processOwner = processOwner.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
         private enum CodingKeys: String, CodingKey {
             case name, sshTarget, sshPort, sshIdentityFilePath, sshAuthenticationMode
-            case sshConnectionReuseMode, remoteCommand, memoryCommand, hostCommand
+            case sshConnectionReuseMode, remoteCommand, memoryCommand, hostCommand, processOwner
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(name, forKey: .name)
+            try values.encode(sshTarget, forKey: .sshTarget)
+            try values.encode(sshPort, forKey: .sshPort)
+            try values.encode(sshIdentityFilePath, forKey: .sshIdentityFilePath)
+            try values.encode(sshAuthenticationMode, forKey: .sshAuthenticationMode)
+            try values.encode(sshConnectionReuseMode, forKey: .sshConnectionReuseMode)
+            try values.encode(remoteCommand, forKey: .remoteCommand)
+            try values.encode(memoryCommand, forKey: .memoryCommand)
+            try values.encode(hostCommand, forKey: .hostCommand)
+            // Written only when set, so backups without it stay byte-for-byte the same.
+            if !processOwner.isEmpty { try values.encode(processOwner, forKey: .processOwner) }
         }
 
         public init(from decoder: Decoder) throws {
@@ -50,7 +70,8 @@ public struct ServerSettingsBackup: Codable, Equatable, Sendable {
                 sshConnectionReuseMode: try values.decode(SSHConnectionReuseMode.self, forKey: .sshConnectionReuseMode),
                 remoteCommand: try values.decode(String.self, forKey: .remoteCommand),
                 memoryCommand: try values.decodeIfPresent(String.self, forKey: .memoryCommand) ?? RemoteMetricCommands.defaultMemoryCommand,
-                hostCommand: try values.decodeIfPresent(String.self, forKey: .hostCommand)
+                hostCommand: try values.decodeIfPresent(String.self, forKey: .hostCommand),
+                processOwner: try values.decodeIfPresent(String.self, forKey: .processOwner) ?? ""
             )
         }
 

@@ -15,6 +15,8 @@ let notificationsPendingMessage = UINT(WM_APP) + 6
 let historyChangedMessage = UINT(WM_APP) + 7
 /// Work queued for the UI thread by `UIThread.run`.
 let uiJobMessage = UINT(WM_APP) + 8
+/// The id of NVBeacon's one global hot key (`RegisterHotKey`).
+let globalShortcutID: WPARAM = 1
 
 /// Runs closures on the UI thread (the one that owns the windows and WebView2).
 enum UIThread {
@@ -76,6 +78,11 @@ func windowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lPara
             return 0
         case UINT(WM_SETTINGCHANGE):
             app.systemSettingsChanged()   // e.g. the Windows light/dark switch
+            return 0
+        case UINT(WM_HOTKEY) where wParam == globalShortcutID:
+            // Windows hands the foreground to the app that owns a pressed hot key,
+            // so the popover or window can take the keyboard.
+            app.toggleFlyout()
             return 0
         case UINT(WM_POWERBROADCAST):
             // PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC: woke from sleep.
@@ -148,6 +155,12 @@ final class TrayApp {
     /// What polling tasks read when they evaluate alerts.
     private let alertSettings: Locked<WindowsSettings>
     private let pendingNotifications = Locked<[PendingNotification]>([])
+    /// Server connection alerts, fed by every poll attempt.
+    private let connectionAlerts: Locked<ConnectionAlertTracker>
+    /// The saved global shortcut could not be registered (another app holds it).
+    private var globalShortcutUnavailable = false
+    /// Settings is recording a new shortcut, so the current one is released meanwhile.
+    private var isRecordingGlobalShortcut = false
     /// The last status line, shown at the bottom of the popover like macOS's notice.
     private(set) var notice: (text: String, at: Date)?
 
@@ -155,6 +168,7 @@ final class TrayApp {
         self.window = window
         self.settings = settings
         self.alertSettings = Locked(settings)
+        self.connectionAlerts = Locked(ConnectionAlertTracker(alertDelay: TimeInterval(settings.connectionAlertDelayMinutes * 60)))
         self.sessionServers = sessionTargets.map { $0.map { ServerSettings(sshTarget: $0) } }
         self.taskbarCreatedMessage = "TaskbarCreated".withCString(encodedAs: UTF16.self) { RegisterWindowMessageW($0) }
         Theme.preference = settings.appearanceMode
@@ -184,6 +198,42 @@ final class TrayApp {
             pending.take { $0 += notifications }
             PostMessageW(HWND(bitPattern: trayWindowBits), notificationsPendingMessage, 0, 0)
         }
+        let connectionAlerts = connectionAlerts
+        monitor.afterAttempt = { serverID, outcome in
+            guard alertSettings.value.alertsServerConnection,
+                  connectionAlerts.take({ $0.record(outcome, serverID: serverID) }) else { return }
+            // Changes that follow within the window go out in the same notification.
+            Task.detached {
+                try? await Task.sleep(for: .seconds(ConnectionAlertTracker.batchWindow))
+                UIThread.run { trayApp?.deliverConnectionAlerts() }
+            }
+        }
+    }
+
+    func deliverConnectionAlerts() {
+        let states = monitor.snapshot
+        // Servers that are actually being tried: not waiting for a password.
+        let monitored = Set(states.filter {
+            $0.server.isPollable && !$0.passwordMissing && !$0.passwordRejected && $0.sshTooOldForPassword == nil
+        }.map(\.id))
+        guard settings.alertsServerConnection,
+              let batch = connectionAlerts.take({ $0.takeBatch(monitoredServerIDs: monitored) }) else { return }
+        let translations = InterfaceLanguage.translations, language = Theme.language
+        let names = Dictionary(states.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first })
+        let errors = Dictionary(states.compactMap { state in state.lastError.map { (state.id, $0) } },
+                                uniquingKeysWith: { first, _ in first })
+        for id in batch.disconnected {
+            watches.record(NotificationHistoryEntry(kind: .serverDisconnected, connectionLabel: names[id] ?? id, detail: errors[id]))
+        }
+        for back in batch.reconnected {
+            let detail = ConnectionAlertText.reconnectDetail(downtime: back.downtime, translations: translations, language: language)
+            watches.record(NotificationHistoryEntry(kind: .serverReconnected,
+                                                    connectionLabel: names[back.serverID] ?? back.serverID, detail: detail))
+        }
+        let messages = ConnectionAlertText.messages(for: batch, names: names, errors: errors,
+                                                    translations: translations, language: language)
+        pendingNotifications.take { $0 += messages.map { PendingNotification(title: $0.title, body: $0.body) } }
+        showPendingNotifications()
     }
 
     func showPendingNotifications() {
@@ -243,6 +293,13 @@ final class TrayApp {
         settingsWindow.onPageReady = { [unowned self] in pushSettings() }
         settingsWindow.onMessage = { [unowned self] in handleSettingsMessage($0) }
         settingsWindow.onClosed = { [unowned self] in
+            // Closed while recording: the saved shortcut works again.
+            if isRecordingGlobalShortcut {
+                isRecordingGlobalShortcut = false
+                applyGlobalShortcut()
+                // Closing only hides the page, so it is told to stop recording too.
+                self.settingsWindow?.host.post(["type": "recordingStopped"])
+            }
             // Edits the page had not applied yet, such as a field still being typed in.
             if let draft = pendingSettingsDraft {
                 pendingSettingsDraft = nil
@@ -323,6 +380,7 @@ final class TrayApp {
 
     func start() {
         addIcon()
+        applyGlobalShortcut()
         monitor.start()
         if settings.displayMode == .window { showMonitorWindow() }
     }
@@ -365,6 +423,22 @@ final class TrayApp {
         case "openHistory": openHistory()
         default: break
         }
+    }
+
+    /// Registers the saved shortcut with `RegisterHotKey`: Windows then posts
+    /// `WM_HOTKEY` for that one combination, so nothing watches the keyboard.
+    func applyGlobalShortcut() {
+        UnregisterHotKey(window, Int32(globalShortcutID))
+        guard let shortcut = settings.globalShortcut, !isRecordingGlobalShortcut else {
+            globalShortcutUnavailable = false
+            return
+        }
+        var flags: UINT = 0x4000   // MOD_NOREPEAT: holding the keys toggles once
+        if shortcut.modifiers.contains(.option) { flags |= 0x1 }    // MOD_ALT
+        if shortcut.modifiers.contains(.control) { flags |= 0x2 }   // MOD_CONTROL
+        if shortcut.modifiers.contains(.shift) { flags |= 0x4 }     // MOD_SHIFT
+        globalShortcutUnavailable = !RegisterHotKey(window, Int32(globalShortcutID), flags, UINT(shortcut.keyCode))
+        if globalShortcutUnavailable { Diagnostics.log("global shortcut refused: \(shortcut.displayString(macOS: false))") }
     }
 
     /// Tray click: the popover toggles; the window comes to the front, or hides
@@ -428,6 +502,7 @@ final class TrayApp {
     /// After sleep: idle alerts time their stretch again (macOS 0.9) and every server refreshes.
     func systemResumed() {
         watches.restartIdleTiming()
+        connectionAlerts.take { $0.systemWoke() }
         monitor.refreshNow()
     }
 
@@ -586,6 +661,19 @@ final class TrayApp {
         let old = settings
         settings = newSettings
         alertSettings.value = newSettings
+        connectionAlerts.take { tracker in
+            let delay = TimeInterval(newSettings.connectionAlertDelayMinutes * 60)
+            if newSettings.alertsServerConnection {
+                tracker.alertDelay = delay
+                // Removed, disabled or reconnected-elsewhere servers start over.
+                let unchanged = newSettings.servers.filter { server in
+                    server.isPollable && old.servers.contains { $0.id == server.id && $0.connectionFingerprint == server.connectionFingerprint }
+                }
+                tracker.keepOnly(serverIDs: Set(unchanged.map(\.id)))
+            } else {
+                tracker = ConnectionAlertTracker(alertDelay: delay)
+            }
+        }
         save()
         // A removed server's saved password goes with it, as on macOS.
         let remaining = Set(newSettings.servers.map(\.id))
@@ -597,6 +685,10 @@ final class TrayApp {
             flyout?.fixedHeight = newSettings.popoverHeightMode == .fixed ? Double(newSettings.popoverHeight) : nil
         }
         if old.displayMode != newSettings.displayMode { applyDisplayMode() }
+        if old.globalShortcut != newSettings.globalShortcut {
+            applyGlobalShortcut()
+            pushSettings()   // the page shows whether the new shortcut was taken
+        }
         if old.windowAlwaysOnTop != newSettings.windowAlwaysOnTop { monitorWindow?.setAlwaysOnTop(newSettings.windowAlwaysOnTop) }
         if old.appearanceMode != newSettings.appearanceMode || old.languagePreference != newSettings.languagePreference {
             Theme.preference = newSettings.appearanceMode
@@ -637,15 +729,26 @@ final class TrayApp {
 
     private func pushSettings() {
         guard let settingsWindow, settingsWindow.isVisible else { return }
+        let sshConfigHosts = SSHConfigHosts.load()
         guard let settingsData = try? JSONEncoder().encode(settings),
               let settingsObject = try? JSONSerialization.jsonObject(with: settingsData),
-              let hostsData = try? JSONEncoder().encode(SSHConfigHosts.load()),
+              let hostsData = try? JSONEncoder().encode(sshConfigHosts),
               let hostsObject = try? JSONSerialization.jsonObject(with: hostsData) else { return }
+        // The login user each server falls back to, shown as "Automatic (name)".
+        var loginUsers: [String: String] = [:]
+        for server in settings.servers {
+            var loginOnly = server
+            loginOnly.processOwner = ""
+            loginUsers[server.id] = ServerMonitor.detectedSSHUsername(
+                for: loginOnly, sshConfigHosts: sshConfigHosts,
+                localUsername: ProcessInfo.processInfo.environment["USERNAME"]) ?? ""
+        }
         settingsWindow.host.post([
             "type": "settings",
             "settings": settingsObject,
             "sshConfigHosts": hostsObject,
             "sshConfigPath": SSHConfigHosts.configFile.path,
+            "loginUsers": loginUsers,
             "sessionOverride": sessionServers != nil,
             "language": Theme.language,
             // Settings › General › Language: every language file, by its own name.
@@ -662,6 +765,7 @@ final class TrayApp {
                       "settingsFile": SettingsStore.fileURL.path],
             "notifications": notificationsPayload(),
             "savedPasswords": Array(passwordStore.savedServerIDs()),
+            "globalShortcutUnavailable": globalShortcutUnavailable,
         ])
         pushRuntime()
     }
@@ -711,6 +815,11 @@ final class TrayApp {
             pendingSettingsDraft = nil
             guard let decoded = Self.decodeSettings(message["settings"]) else { return }
             apply(decoded)
+        case "recordingShortcut":
+            // Released while recording, so pressing the current shortcut reaches the page.
+            isRecordingGlobalShortcut = message["active"] as? Bool ?? false
+            applyGlobalShortcut()
+            pushSettings()
         case "browseIdentity":
             let folder = (ProcessInfo.processInfo.environment["USERPROFILE"] ?? "") + #"\.ssh"#
             if let path = FileDialog.open(owner: owner, title: Theme.interface.text("Choose Identity File"),

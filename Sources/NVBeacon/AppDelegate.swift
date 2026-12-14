@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let launchAtLoginManager = LaunchAtLoginManager()
     private let settingsOpenBridge = SettingsOpenBridge()
     private var statusItemController: StatusItemController?
+    private lazy var globalHotKey = GlobalHotKey { [weak self] in
+        self?.statusItemController?.toggleFromShortcut()
+    }
     private var historyWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
@@ -40,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.appUpdater.canCheckForUpdates ?? false
         }
         self.statusItemController = statusItemController
+        bindGlobalShortcut()
 
         if !store.settings.isConfigured {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
@@ -94,14 +98,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
     }
 
+    /// Registers the saved shortcut, and releases it while Settings records a new one.
+    private func bindGlobalShortcut() {
+        store.$settings
+            .map(\.globalShortcut)
+            .removeDuplicates()
+            .combineLatest(store.$isRecordingGlobalShortcut.removeDuplicates())
+            .receive(on: RunLoop.main)
+            .sink { [weak self] shortcut, isRecording in
+                guard let self else { return }
+                if isRecording {
+                    globalHotKey.unregister()
+                } else {
+                    store.reportGlobalShortcutRegistration(succeeded: globalHotKey.register(shortcut))
+                }
+            }
+            .store(in: &cancellables)
+    }
+
     private func bindSystemWakeNotifications() {
         let notificationCenter = NSWorkspace.shared.notificationCenter
 
         notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
-            .merge(with: notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification))
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.store.handleSystemWake()
+            }
+            .store(in: &cancellables)
+
+        // The Mac kept running while only the display slept: recover polling, keep the timers.
+        notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.store.handleDisplayWake()
             }
             .store(in: &cancellables)
     }

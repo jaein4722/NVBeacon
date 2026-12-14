@@ -343,6 +343,8 @@ struct SettingsView: View {
                 }
 
                 Toggle(t("Show Dock icon"), isOn: $draft.showsDockIcon)
+
+                GlobalShortcutRow(shortcut: $draft.globalShortcut, store: store, language: language)
             } header: {
                 Text(t("App"))
             }
@@ -631,6 +633,31 @@ struct SettingsView: View {
                 Text(t("GPU Idle Alert"))
             } footer: {
                 Text(t("Starred GPUs send an alert when they stay idle this long with memory at or below the threshold."))
+            }
+
+            Section {
+                Toggle(t("Server connection alerts"), isOn: $draft.alertsServerConnection)
+
+                LabeledContent {
+                    NumericStepperField(
+                        value: $draft.connectionAlertDelayMinutes,
+                        range: ConnectionAlertTracker.alertDelayMinutesRange,
+                        suffix: t("min"),
+                        fieldWidth: 56
+                    )
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("Alert after"))
+                        Text(t("1–60 min · Default 3 min"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!draft.alertsServerConnection)
+            } header: {
+                Text(t("Server Connection Alert"))
+            } footer: {
+                Text(t("Alerts when a server stays unreachable this long and when it connects again. Uses the regular refreshes; nothing extra runs on the server. When every server is unreachable at once, one alert asks you to check your network or VPN."))
             }
 
             Section {
@@ -1213,6 +1240,7 @@ struct SettingsView: View {
                 }
                 .disabled((selectedServerIndex ?? 0) <= 0)
                 .help(t("Move selected server up"))
+                .accessibilityLabel(t("Move Up"))
 
                 Button {
                     moveSelectedServerDown()
@@ -1221,6 +1249,7 @@ struct SettingsView: View {
                 }
                 .disabled(selectedServerIndex == nil || selectedServerIndex == draft.servers.count - 1)
                 .help(t("Move selected server down"))
+                .accessibilityLabel(t("Move Down"))
 
                 Button(role: .destructive) {
                     removeSelectedServer()
@@ -1229,6 +1258,7 @@ struct SettingsView: View {
                 }
                 .disabled(selectedServer == nil)
                 .help(t("Remove selected server"))
+                .accessibilityLabel(t("Remove Server"))
             }
         }
     }
@@ -1401,11 +1431,36 @@ struct SettingsView: View {
                     .disabled(!selectedPasswordSessionState.supportsForgetAction)
                 }
             }
+            LabeledContent {
+                TextField("", text: selectedServerStringBinding(\.processOwner),
+                          prompt: Text(processOwnerPrompt(for: selectedServer)))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: 240)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("Username for my processes"))
+                    Text(t("Leave empty to use the SSH login user. Applies while Highlight my processes is on."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
             connectionTestRow(for: selectedServer)
         } else {
             Text(t("Add a server to start monitoring remote GPUs."))
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// "Automatic (name)" with the login user the empty field stands for.
+    private func processOwnerPrompt(for server: ServerConfig) -> String {
+        var loginOnly = server
+        loginOnly.processOwner = ""
+        guard let login = loginOnly.detectedSSHUsername(using: sshConfigHosts) else {
+            return t("Automatic")
+        }
+        return t("Automatic (%@)", login)
     }
 
     private func connectionTestRow(for server: ServerConfig) -> some View {
